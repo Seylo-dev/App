@@ -99,10 +99,11 @@ func (r *FileRouter) RetryCertificate(ctx context.Context, serviceID, routeID st
 }
 
 // usesACME reports whether Traefik asks the CA for the route's
-// certificate: ACME on host names. A wildcard route with ACME asks for
-// none (HTTP-01 cannot issue a wildcard), so there is nothing to retry.
+// certificate: ACME on host names. A wildcard or catch-all route with
+// ACME asks for none (HTTP-01 cannot issue a wildcard, and the catch-all's
+// hosts are not known), so there is nothing to retry.
 func usesACME(route *agentv1.Route) bool {
-	if _, wild := routeWildcard(route); wild {
+	if _, band := routeBand(route); band {
 		return false
 	}
 	switch route.GetHttps() {

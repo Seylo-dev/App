@@ -20,6 +20,7 @@ import type { PanelDb } from "../../db/client";
 import { domains, nodes, serviceDatabases } from "../../db/schema";
 import type { SecretBox } from "../../security/secret-box";
 import { getSetting } from "../../settings";
+import { nodeNeighbours } from "./wildcard";
 
 const toolLabel = new RegExp(`^${slug}-(db|box)-`);
 
@@ -75,6 +76,19 @@ export function hostConflict(caller: HostCaller, host: string, serviceId: string
     for (const owner of covering) {
       if (!caller.access.can("domains.edit", { type: "service", id: owner.serviceId })) {
         return { message: `${name} is covered by ${wildcard}, a wildcard domain of another service.`, reason: "hostTaken" };
+      }
+    }
+  }
+  // The catch-all takes every stray name pointed at its nodes, other services' included: only for callers who may
+  // edit the domains of every other service there (owners and admins may).
+  if (name === "*") {
+    for (const neighbour of nodeNeighbours(caller.db, serviceId)) {
+      if (!caller.access.can("domains.edit", { type: "service", id: neighbour.serviceId })) {
+        return {
+          message:
+            "The catch-all takes every host on its nodes that no other domain routes, so it needs the right to edit the domains of every service on those nodes.",
+          reason: "hostTaken",
+        };
       }
     }
   }

@@ -28,8 +28,8 @@ const (
 	HttpsMode_HTTPS_MODE_UNSPECIFIED HttpsMode = 0
 	HttpsMode_HTTPS_MODE_OFF         HttpsMode = 1
 	// Let's Encrypt certificate per host via HTTP-01. The default. On a
-	// wildcard host (Route.hosts) no certificate is asked for: Traefik's
-	// default one is served.
+	// wildcard or catch-all host (Route.hosts) no certificate is asked for:
+	// Traefik's default one is served.
 	HttpsMode_HTTPS_MODE_ACME               HttpsMode = 2
 	HttpsMode_HTTPS_MODE_CUSTOM_CERTIFICATE HttpsMode = 3
 )
@@ -174,7 +174,15 @@ type Route struct {
 	// uploaded wildcard certificate. acme_hold and acme_challenge_on_https
 	// are ignored for it. Only for agents that advertise
 	// routing.wildcard-hosts.v1: an older agent refuses the service's whole
-	// route file.
+	// route file. Or, since 0.2.26, exactly one catch-all host "*": every
+	// host no other router on the node takes (for example the domains
+	// Cloudflare for SaaS sends to a fallback origin), ranked below every
+	// wildcard and exact host and above the Wings fork's catch-all; only one
+	// service on a node may have it (others are refused as for a host
+	// exclusive to another service), in as many routes (paths) as it likes.
+	// HTTPS as for a wildcard (ACME serves Traefik's default certificate),
+	// and the route gets no origin router. Only for agents that advertise
+	// routing.catch-all.v1.
 	Hosts []string `protobuf:"bytes,2,rep,name=hosts,proto3" json:"hosts,omitempty"`
 	// Only requests under this prefix match. Empty means the whole host.
 	PathPrefix string `protobuf:"bytes,3,opt,name=path_prefix,json=pathPrefix,proto3" json:"path_prefix,omitempty"`

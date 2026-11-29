@@ -9,7 +9,7 @@
 import { Resolver } from "node:dns/promises";
 import { isIPv4, isIPv6 } from "node:net";
 import { isCloudflareAddress } from "../../http/cloudflare";
-import { isWildcardHost, probeHost, wildcardBase } from "./wildcard";
+import { isCatchAllHost, isWildcardHost, probeHost, wildcardBase } from "./wildcard";
 import { findZone, registrableDomain, registrableMissingMessage } from "./zone";
 
 /** An address in Cloudflare's published proxy ranges (one list, http/cloudflare.ts): a record there means the orange cloud is on. */
@@ -142,6 +142,8 @@ export function pointsTo(nodes: readonly DnsNode[]): string[] {
  * "*" in the zone.
  */
 export async function checkHost(host: string, nodes: readonly DnsNode[], dns: DnsLookups): Promise<DnsResult> {
+  // The catch-all has no name of its own: whatever points at the node reaches it, so there is nothing to look up.
+  if (isCatchAllHost(host)) return catchAllResult();
   const probe = isWildcardHost(host) ? probeHost(host) : null;
   const asked = probe ?? host;
   const probed = probe ? { probe } : {};
@@ -205,6 +207,21 @@ export async function checkHost(host: string, nodes: readonly DnsNode[], dns: Dn
       ...probed,
     };
   }
+}
+
+function catchAllResult(): DnsResult {
+  return {
+    status: "ok",
+    message:
+      "The catch-all has no DNS record of its own: it takes every host that reaches the service's node (an A record pointing at it, or a proxy's origin) and that no other domain on the node routes.",
+    expected: [],
+    found: [],
+    zone: null,
+    registrable: null,
+    zoneMissing: false,
+    cloudflareManaged: false,
+    cloudflareDnsUrl: null,
+  };
 }
 
 function wildcardMessage(status: DnsStatus | "unknown", host: string, probe: string, expected: DnsRecord[]): string {

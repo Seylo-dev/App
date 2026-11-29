@@ -12,6 +12,7 @@ export default {
   addedNotDeployed: "Domain added. It goes live once {name} deploys.",
   addedWildcard: "Wildcard domain added. Every name under {base} without a domain of its own reaches {name}.",
   addedAgentTooOld: "Domain added. It goes live once {node} is updated.",
+  addedCatchAll: "Catch-all added. Every host that reaches {name}'s node and no other domain routes now goes to {name}.",
   addAuto: "Add",
   autoAdded: "Automatic domain added.",
   autoHint: "from the node's wildcard record, no DNS change needed",
@@ -22,7 +23,14 @@ export default {
   // A wildcard domain (*.example.com): every name one level under its base that no other domain routes.
   wildcard: "Wildcard",
   wildcardHint: "Every name one level under {base} (for example shop.{base}) that no other domain routes. Exact domains always win.",
+  // The catch-all (*): every host that reaches the node and no exact or wildcard domain routes.
+  catchAll: "Catch-all",
+  catchAllHint:
+    "Every host that reaches this service's node and no other domain there routes, for example custom hostnames a proxy such as Cloudflare for SaaS sends here. Exact and wildcard domains always win.",
   wildcardCert: {
+    nodeDefault: "Node's default certificate",
+    nodeDefaultHint:
+      "The catch-all answers HTTPS with the node's default certificate for every host it takes. Behind a proxy that accepts it (Cloudflare's SSL/TLS Full, Cloudflare for SaaS) visitors get the proxy's certificate; a host pointed straight at the node gets a browser warning.",
     cloudflareEdge: "Cloudflare's certificate",
     cloudflareEdgeHint:
       "Visitors get Cloudflare's certificate. The node answers Cloudflare with its default certificate, which SSL/TLS Full accepts. For Full (strict), upload a Cloudflare Origin CA certificate for {host}.",
@@ -109,7 +117,7 @@ export default {
     routeWriteFailed: "{node} could not write this service's routes: {error}",
     routeWriteFailedHint: "The node keeps serving the routes it wrote before and tries again every 10 seconds.",
     agentTooOld:
-      "{node} runs an agent that does not route wildcard domains yet, so it leaves this domain out and keeps serving the rest of {name}. Update the node (Updates in Settings, or the node's menu); the domain goes live there right after.",
+      "{node} runs an agent that does not route wildcard or catch-all domains yet, so it leaves this domain out and keeps serving the rest of {name}. Update the node (Updates in Settings, or the node's menu); the domain goes live there right after.",
     openDeployments: "Deployments",
   },
   theNode: "the node",
@@ -174,6 +182,8 @@ export default {
     https: "HTTPS",
     strip: "Strip the path before forwarding",
     makePrimary: "Make it the primary domain",
+    catchAllHint:
+      "The catch-all: every host that reaches this service's node and no other domain there routes goes here, for example custom hostnames a proxy such as Cloudflare for SaaS sends to the node. It needs no DNS record of its own and serves the node's default certificate. One service per node, never the primary domain.",
     wildcardHint:
       "Routes every name one level under {base} (shop.{base}, not a.b.{base}) that no other domain routes. Create a DNS record named * pointing at the node. Let's Encrypt cannot issue wildcard certificates, so put that record behind Cloudflare's proxy (SSL/TLS Full) or upload a certificate for *.{base} afterwards. A wildcard is never the primary domain.",
     redirectToHttps: "Redirect HTTP to HTTPS",

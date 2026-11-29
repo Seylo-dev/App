@@ -37,8 +37,8 @@
 // all run agents that do not answer the check. A domain that has or had a
 // certificate (valid, an expiry on record, or live) is never held either,
 // and neither are automatic domains (from a node's wildcard record),
-// wildcard domains (*.example.com, which ask Let's Encrypt nothing:
-// wildcard.ts) or HTTPS modes custom and off. When a check or a route report changes whether a domain is held,
+// wildcard domains (*.example.com) and the catch-all (*), which ask Let's
+// Encrypt nothing (wildcard.ts), or HTTPS modes custom and off. When a check or a route report changes whether a domain is held,
 // the service's desired state goes to its nodes again at once, so the
 // certificate starts right away (or the failing attempts stop).
 //
@@ -54,7 +54,7 @@ import { type DnsStatus, domains, type OriginStatus } from "../../db/schema";
 import type { Deps } from "../../deps";
 import { invalidateService } from "./lookup";
 import type { DomainRow } from "./rows";
-import { isWildcardHost } from "./wildcard";
+import { isPatternHost } from "./wildcard";
 
 type HoldFacts = Pick<
   DomainRow,
@@ -68,7 +68,7 @@ function releasedForGood(row: Pick<HoldFacts, "acmeReleasedAt" | "certStatus" | 
 
 /** Whether the domain's route waits for DNS before asking Let's Encrypt (see the top of this file). */
 export function acmeHeld(row: HoldFacts): boolean {
-  if (row.https !== "acme" || row.auto || (row.host !== undefined && isWildcardHost(row.host)) || releasedForGood(row)) return false;
+  if (row.https !== "acme" || row.auto || (row.host !== undefined && isPatternHost(row.host)) || releasedForGood(row)) return false;
   switch (row.dnsStatus) {
     case "missing":
     case "wrongTarget":
@@ -94,10 +94,10 @@ export function acmeHeld(row: HoldFacts): boolean {
  * the app keeps /.well-known/acme-challenge/ over https (Traefik's handler
  * answers only its own tokens and never falls through). Automatic domains
  * are on the node's wildcard record, which is never checked: always. A
- * wildcard domain asks Let's Encrypt nothing: never.
+ * wildcard domain or the catch-all asks Let's Encrypt nothing: never.
  */
 export function acmeChallengeOnHttps(row: Pick<DomainRow, "auto" | "dnsStatus"> & { host?: string }): boolean {
-  if (row.host !== undefined && isWildcardHost(row.host)) return false;
+  if (row.host !== undefined && isPatternHost(row.host)) return false;
   return row.auto || row.dnsStatus !== "ok";
 }
 

@@ -177,8 +177,9 @@ type builder struct {
 	cfg *dynamicConfig
 	// remotes are the copies on other nodes this node balances to.
 	remotes []remoteCopy
-	// wild names the routers of wildcard routes, which stay in their
-	// band (wildcardPriority) and are never raised (raiseOwned).
+	// wild names the routers of wildcard and catch-all routes, which stay
+	// in their band (wildcardPriority, catchAllPriority) and are never
+	// raised (raiseOwned).
 	wild map[string]bool
 }
 
@@ -219,8 +220,9 @@ func (b *builder) remoteCopies() []remoteCopy {
 
 // raiseOwned gives the routers of owned hosts priorityOwned plus their
 // usual priority (the probe and handoff routers stay above). The routers
-// of a wildcard route keep their band, also on the panel's own service:
-// raised, it would take every name under its base on the node.
+// of a wildcard or catch-all route keep their band, also on the panel's
+// own service: raised, a wildcard would take every name under its base on
+// the node, the catch-all every host.
 func (b *builder) raiseOwned() {
 	spec := b.spec()
 	panel := docker.IsPanelService(spec.GetId(), spec.GetProtected())
@@ -246,7 +248,8 @@ const toolRouteID = "edge-tool"
 // Hosts returns the hosts a service's route file serves, lower case:
 // all of them (routes, tool host under settings' wildcard domain,
 // database certificate host) and the exclusive ones no other service may
-// serve at all (the panel's own routes, tool hosts, certificate hosts).
+// serve at all (the panel's own routes, tool hosts, certificate hosts,
+// the catch-all "*").
 // Other route hosts may be shared: another service can add paths under a
 // host when the panel allowed it.
 func Hosts(spec *agentv1.ServiceSpec, settings *agentv1.NodeSettings) (all, exclusive []string) {
@@ -255,7 +258,10 @@ func Hosts(spec *agentv1.ServiceSpec, settings *agentv1.NodeSettings) (all, excl
 	for _, r := range spec.GetRouting().GetRoutes() {
 		for _, h := range r.GetHosts() {
 			all = append(all, strings.ToLower(h))
-			if panel {
+			// Two services catching every host on one node would take
+			// requests from each other at random: the catch-all is one
+			// service's (its other routes may add paths).
+			if panel || h == CatchAllHost {
 				exclusive = append(exclusive, strings.ToLower(h))
 			}
 		}
@@ -571,10 +577,30 @@ func routeWildcard(r *agentv1.Route) (string, bool) {
 	return wildcardBase(strings.ToLower(strings.TrimSuffix(r.GetHosts()[0], ".")))
 }
 
+// routeCatchAll reports whether a route is a catch-all ("*", its only
+// host, as rule() makes sure).
+func routeCatchAll(r *agentv1.Route) bool {
+	return len(r.GetHosts()) == 1 && r.GetHosts()[0] == CatchAllHost
+}
+
+// routeBand returns the explicit priority of a route that matches more
+// than one host (a wildcard or the catch-all) and true; 0 and false for a
+// route of host names, whose routers keep Traefik's default (the rule's
+// length).
+func routeBand(r *agentv1.Route) (int, bool) {
+	if routeCatchAll(r) {
+		return catchAllPriority(r.GetPathPrefix()), true
+	}
+	if base, wild := routeWildcard(r); wild {
+		return wildcardPriority(base, r.GetPathPrefix()), true
+	}
+	return 0, false
+}
+
 // rule is the Traefik rule for a route's hosts and path: Host() for each
-// host name, or for a wildcard host (*.example.com) a HostRegexp() that
-// takes exactly one label under its base, so a.b.example.com is not
-// matched.
+// host name, for a wildcard host (*.example.com) a HostRegexp() that takes
+// exactly one label under its base, so a.b.example.com is not matched, and
+// for the catch-all "*" a HostRegexp() that takes any host.
 func rule(r *agentv1.Route) (string, error) {
 	if len(r.GetHosts()) == 0 {
 		return "", fmt.Errorf("%w: route %q has no host", ErrInvalidRoute, r.GetId())
@@ -584,6 +610,14 @@ func rule(r *agentv1.Route) (string, error) {
 		h = strings.ToLower(strings.TrimSuffix(h, "."))
 		if err := checkRouteHost(h); err != nil {
 			return "", err
+		}
+		if h == CatchAllHost {
+			// Its routers take the catch-all band (catchAllPriority).
+			if len(r.GetHosts()) > 1 {
+				return "", fmt.Errorf("%w: route %q has the catch-all host with other hosts", ErrInvalidRoute, r.GetId())
+			}
+			hosts = append(hosts, "HostRegexp(`^.+$`)")
+			continue
 		}
 		if base, wild := wildcardBase(h); wild {
 			// Its routers take the wildcard band (wildcardPriority), which a
@@ -621,13 +655,11 @@ func (b *builder) addRoute(r *agentv1.Route, m mode, handoff bool) error {
 	if https == agentv1.HttpsMode_HTTPS_MODE_UNSPECIFIED {
 		https = agentv1.HttpsMode_HTTPS_MODE_ACME
 	}
-	// A wildcard route's routers rank below every exact host's
-	// (wildcardPriority); 0 leaves Traefik's default, the rule's length.
-	base, wild := routeWildcard(r)
-	priority := 0
-	if wild {
-		priority = wildcardPriority(base, r.GetPathPrefix())
-	}
+	// A wildcard or catch-all route's routers rank below every exact
+	// host's (wildcardPriority, catchAllPriority); 0 leaves Traefik's
+	// default, the rule's length.
+	priority, wild := routeBand(r)
+	catchAll := routeCatchAll(r)
 	var tls *routerTLS
 	// The panel holds the certificate back until the host reaches this
 	// node (Route.acme_hold): HTTPS with Traefik's default certificate and
@@ -638,6 +670,8 @@ func (b *builder) addRoute(r *agentv1.Route, m mode, handoff bool) error {
 	// served on Traefik's default certificate for good, with the redirect
 	// to HTTPS as the route asks. Behind Cloudflare's proxy that is what
 	// SSL/TLS Full accepts; a real certificate is an uploaded one (custom).
+	// The catch-all likewise: its hosts are not known (Cloudflare for SaaS
+	// terminates TLS for them).
 	held := https == agentv1.HttpsMode_HTTPS_MODE_ACME && r.GetAcmeHold() && !wild
 	switch https {
 	case agentv1.HttpsMode_HTTPS_MODE_ACME:
@@ -672,7 +706,8 @@ func (b *builder) addRoute(r *agentv1.Route, m mode, handoff bool) error {
 
 	if wild {
 		// Never raised to priorityOwned (raiseOwned): above priorityOwned
-		// the wildcard would take every name under its base on the node.
+		// the wildcard would take every name under its base on the node,
+		// the catch-all every host.
 		for _, n := range []string{name, name + "-retry", name + "-http", name + "-http-retry", b.n.route(r.GetId(), "lb")} {
 			b.wild[n] = true
 		}
@@ -705,10 +740,12 @@ func (b *builder) addRoute(r *agentv1.Route, m mode, handoff bool) error {
 		}
 		b.cfg.HTTP.Routers[b.n.route(r.GetId(), "handoff")] = h
 	}
-	if b.in.Edge != "" && r.GetId() != toolRouteID {
+	// Not on the catch-all: the panel checks no origin through it, and a
+	// router of every host would answer checks meant for other domains.
+	if b.in.Edge != "" && r.GetId() != toolRouteID && !catchAll {
 		b.addOrigin(r.GetId(), ruleText, tls)
 	}
-	// A wildcard route asks the CA for nothing, so there is no challenge to answer.
+	// A wildcard or catch-all route asks the CA for nothing, so there is no challenge to answer.
 	if https == agentv1.HttpsMode_HTTPS_MODE_ACME && r.GetAcmeChallengeOnHttps() && !wild {
 		b.addAcmeChallenge(r.GetId(), ruleText)
 	}

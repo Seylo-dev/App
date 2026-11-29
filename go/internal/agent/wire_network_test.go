@@ -367,9 +367,11 @@ func TestWireNetworkOriginProof(t *testing.T) {
 	if slices.Contains(reg.Capabilities(), edge.OriginCapability) {
 		t.Fatal("advertised without a node key")
 	}
-	// Wildcard hosts are route rendering only: advertised with or without the key.
-	if !slices.Contains(reg.Capabilities(), proxy.WildcardCapability) {
-		t.Fatalf("%s not advertised: %v", proxy.WildcardCapability, reg.Capabilities())
+	// Wildcard and catch-all hosts are route rendering only: advertised with or without the key.
+	for _, c := range []string{proxy.WildcardCapability, proxy.CatchAllCapability} {
+		if !slices.Contains(reg.Capabilities(), c) {
+			t.Fatalf("%s not advertised: %v", c, reg.Capabilities())
+		}
 	}
 
 	pub, key, _ := ed25519.GenerateKey(nil)

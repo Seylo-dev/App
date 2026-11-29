@@ -35,11 +35,13 @@ export function toastAdded(res: Added, serviceName: string): string {
       ? t("serviceDomains.addedNotDeployed", { name: serviceName })
       : reason === "agentTooOld"
         ? t("serviceDomains.addedAgentTooOld", { node: res.domain.noRoute?.nodeName ?? t("serviceDomains.theNode") })
-        : working && res.domain.wildcard
-          ? t("serviceDomains.addedWildcard", { base: res.domain.host.replace(/^\*\./, ""), name: serviceName })
-          : working
-            ? t("serviceDomains.addedLive")
-            : t("serviceDomains.addedWaiting"),
+        : res.domain.catchAll
+          ? t("serviceDomains.addedCatchAll", { name: serviceName })
+          : working && res.domain.wildcard
+            ? t("serviceDomains.addedWildcard", { base: res.domain.host.replace(/^\*\./, ""), name: serviceName })
+            : working
+              ? t("serviceDomains.addedLive")
+              : t("serviceDomains.addedWaiting"),
   );
 }
 

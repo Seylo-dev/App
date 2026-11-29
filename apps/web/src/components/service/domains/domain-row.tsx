@@ -31,7 +31,9 @@
 // Wildcard chip, its record is named *, and with Let's Encrypt chosen it
 // has no certificate of its own: behind Cloudflare's proxy the row says
 // visitors get Cloudflare's certificate, straight to the node a note says
-// HTTPS warns and what to do (wildcardCert.*).
+// HTTPS warns and what to do (wildcardCert.*). The catch-all (*) is the
+// same kind of row with a Catch-all chip, no DNS chip (it has no record of
+// its own) and "Node's default certificate".
 
 import { domains, type OpOutput } from "@seylo/ops";
 import { useOp, useOpMutation } from "@seylo/ops/react";
@@ -94,7 +96,8 @@ function domainTone(d: Domain): Tone {
   if (d.dnsStatus === "wrongTarget" || (d.certificate.status === "failed" && !waitsForDns(d)) || elsewhere(d)) return "error";
   if (!d.auto && d.dnsStatus !== "ok" && d.dnsStatus !== "proxied") return "busy";
   // A wildcard has no certificate of its own: fine behind Cloudflare's proxy, a browser warning straight to the node.
-  if (d.certificate.wildcard) return d.certificate.wildcard === "cloudflareEdge" ? "ok" : "busy";
+  // The catch-all serves the node's default certificate to whatever it takes.
+  if (d.certificate.wildcard) return d.certificate.wildcard === "noCertificate" ? "busy" : "ok";
   if (d.https !== "off" && d.certificate.status !== "valid") return "busy";
   return "ok";
 }
@@ -163,7 +166,8 @@ export function DomainRow({
         return setConfirm(true);
     }
   };
-  const wildcard = d.wildcard === true;
+  const catchAll = d.catchAll === true;
+  const wildcard = d.wildcard === true || catchAll;
   const menu = domainMenuEntries(d, {
     linkable: !(d.forward || waiting || d.noRoute || wildcard),
     canRegenerate: canRegenerate(d),
@@ -205,9 +209,14 @@ export function DomainRow({
               )}
               {d.primary && <Chip tone="blue">{t("serviceDomains.primary")}</Chip>}
               {d.auto && <Chip tone="gray">{t("serviceDomains.auto")}</Chip>}
-              {wildcard && (
+              {wildcard && !catchAll && (
                 <Chip tone="gray" title={t("serviceDomains.wildcardHint", { base: wildcardBase(d.host) })} data-testid="wildcard-chip">
                   {t("serviceDomains.wildcard")}
+                </Chip>
+              )}
+              {catchAll && (
+                <Chip tone="gray" title={t("serviceDomains.catchAllHint")} data-testid="catch-all-chip">
+                  {t("serviceDomains.catchAll")}
                 </Chip>
               )}
               <span className="flex items-center gap-3">
@@ -226,7 +235,7 @@ export function DomainRow({
                   </span>
                 )}
               </span>
-              {!d.auto && <DnsChip d={d} />}
+              {!d.auto && !catchAll && <DnsChip d={d} />}
               {mw.basicAuth && <Chip tone="gray">{t("serviceDomains.chips.basicAuth")}</Chip>}
               {mw.ipAllowList.length > 0 && (
                 <Chip tone="gray">{t("serviceDomains.chips.allowlist", { count: mw.ipAllowList.length })}</Chip>
@@ -561,6 +570,17 @@ function RowStatus({
       </span>
     );
   if (d.https === "off") return <span className="text-xs text-muted-foreground">{t("serviceDomains.httpOnly")}</span>;
+  if (d.certificate.wildcard === "nodeDefault")
+    return (
+      <span
+        className="text-xs text-muted-foreground"
+        title={t("serviceDomains.wildcardCert.nodeDefaultHint")}
+        data-testid="wildcard-cert"
+        data-state="nodeDefault"
+      >
+        {t("serviceDomains.wildcardCert.nodeDefault")}
+      </span>
+    );
   if (d.certificate.wildcard === "cloudflareEdge")
     return (
       <span

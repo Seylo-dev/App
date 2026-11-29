@@ -691,7 +691,7 @@ test("wildcard domains over MCP: domains_add takes *.<base>, domains_list and do
   const list = await rpc(tokens.access_token, "tools/list");
   const tool = (name: string) => list.body.result.tools.find((t: { name: string }) => t.name === name);
   const pattern = new RegExp(tool("domains_add").inputSchema.properties.host.pattern);
-  for (const host of ["*.starsell.net", "shop.starsell.net", "*.shop.starsell.net"])
+  for (const host of ["*.starsell.net", "shop.starsell.net", "*.shop.starsell.net", "*"])
     expect([host, pattern.test(host)]).toEqual([host, true]);
   for (const host of ["a.*.starsell.net", "**.starsell.net", "*starsell.net", "*.com"])
     expect([host, pattern.test(host)]).toEqual([host, false]);

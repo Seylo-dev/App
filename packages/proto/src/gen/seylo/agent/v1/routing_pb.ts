@@ -88,7 +88,15 @@ export type Route = Message<"seylo.agent.v1.Route"> & {
    * uploaded wildcard certificate. acme_hold and acme_challenge_on_https
    * are ignored for it. Only for agents that advertise
    * routing.wildcard-hosts.v1: an older agent refuses the service's whole
-   * route file.
+   * route file. Or, since 0.2.26, exactly one catch-all host "*": every
+   * host no other router on the node takes (for example the domains
+   * Cloudflare for SaaS sends to a fallback origin), ranked below every
+   * wildcard and exact host and above the Wings fork's catch-all; only one
+   * service on a node may have it (others are refused as for a host
+   * exclusive to another service), in as many routes (paths) as it likes.
+   * HTTPS as for a wildcard (ACME serves Traefik's default certificate),
+   * and the route gets no origin router. Only for agents that advertise
+   * routing.catch-all.v1.
    *
    * @generated from field: repeated string hosts = 2;
    */
@@ -392,8 +400,8 @@ export enum HttpsMode {
 
   /**
    * Let's Encrypt certificate per host via HTTP-01. The default. On a
-   * wildcard host (Route.hosts) no certificate is asked for: Traefik's
-   * default one is served.
+   * wildcard or catch-all host (Route.hosts) no certificate is asked for:
+   * Traefik's default one is served.
    *
    * @generated from enum value: HTTPS_MODE_ACME = 2;
    */

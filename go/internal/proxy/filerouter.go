@@ -532,12 +532,12 @@ func (r *FileRouter) Status(ctx context.Context, serviceID string) ([]*agentv1.R
 			out = append(out, st)
 			continue
 		}
-		_, wild := routeWildcard(route)
+		_, wild := routeBand(route)
 		switch route.GetHttps() {
 		case agentv1.HttpsMode_HTTPS_MODE_ACME, agentv1.HttpsMode_HTTPS_MODE_UNSPECIFIED:
-			// A wildcard route asks for no certificate (it serves Traefik's
-			// default one): active once its file is written, with nothing to
-			// say about a certificate.
+			// A wildcard or catch-all route asks for no certificate (it
+			// serves Traefik's default one): active once its file is
+			// written, with nothing to say about a certificate.
 			if r.cfg.AcmeFile != "" && !wild {
 				r.acmeStatus(st, route.GetHosts())
 			}
@@ -593,13 +593,14 @@ func setCertInfo(st *agentv1.RouteStatus, info certInfo) {
 // (Let's Encrypt reached this node through the proxy), and a mismatch
 // would hide it: the route would never report ACTIVE. A wildcard host
 // (*.example.com) is not looked up: it is no name to resolve, and the
-// panel checks its record through a name under it.
+// panel checks its record through a name under it. Nor is the catch-all
+// "*", which has no record of its own.
 func (r *FileRouter) dnsMismatch(ctx context.Context, hosts, nodeAddrs []string) (string, []string) {
 	if len(nodeAddrs) == 0 {
 		return "", nil
 	}
 	for _, host := range hosts {
-		if _, wild := wildcardBase(strings.ToLower(host)); wild {
+		if _, wild := wildcardBase(strings.ToLower(host)); wild || host == CatchAllHost {
 			continue
 		}
 		addrs, err := r.lookup(ctx, host)

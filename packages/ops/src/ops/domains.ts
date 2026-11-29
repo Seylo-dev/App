@@ -18,20 +18,22 @@ export const Hostname = Type.String({
 });
 
 /**
- * A domain's host: a Hostname, or a single-level wildcard `*.<base>`
+ * A domain's host: a Hostname, a single-level wildcard `*.<base>`
  * (*.example.com) that routes every name one label under base
  * (shop.example.com, north.example.com, but not a.b.example.com, nor
- * example.com itself). Exact hosts always win over a wildcard, on any
- * service. The base must be a registrable domain or below one (never a
- * public suffix such as com or co.il), must not be a node's automatic-domain
- * wildcard, and must not cover the panel's own domain.
+ * example.com itself), or the catch-all `*` (0.2.26): every host that
+ * reaches the service's nodes and no other domain there routes. Exact
+ * hosts always win over a wildcard, and both over the catch-all, on any
+ * service. A wildcard's base must be a registrable domain or below one
+ * (never a public suffix such as com or co.il), must not be a node's
+ * automatic-domain wildcard, and must not cover the panel's own domain.
  */
 export const DomainHost = Type.String({
-  minLength: 3,
+  minLength: 1,
   maxLength: 253,
-  pattern: "^(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,62}$",
+  pattern: "^(\\*|(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,62})$",
   description:
-    "Lower-case host name without scheme or port, for example shop.example.com, or a wildcard *.example.com for every name one level under example.com.",
+    "Lower-case host name without scheme or port, for example shop.example.com; a wildcard *.example.com for every name one level under example.com; or * alone, the catch-all, for every host no other domain on the service's nodes routes.",
 });
 
 /** Path prefix starting with "/"; "/" means the whole host. */
@@ -116,9 +118,10 @@ export const OriginReason = Type.Union([
  * route file (nodes on 0.2.13 report it): it still serves the routes of
  * the file it wrote last, which do not have this domain.
  * agentTooOld: a wildcard domain on a node whose agent does not route
- * wildcard hosts yet (routing.wildcard-hosts.v1, 0.2.25): the panel leaves
- * the route out there until the node updates, since an older agent would
- * refuse the service's whole route file.
+ * wildcard hosts yet (routing.wildcard-hosts.v1, 0.2.25), or the catch-all
+ * on one without routing.catch-all.v1 (0.2.26): the panel leaves the route
+ * out there until the node updates, since an older agent would refuse the
+ * service's whole route file.
  */
 export const NoRouteReason = Type.Union([
   Type.Literal("notDeployed"),
@@ -155,8 +158,13 @@ export const CertificateStatus = Type.Union([Type.Literal("none"), Type.Literal(
  * noCertificate: the record points straight at the node (or is not set up
  * yet): browsers warn on HTTPS. Turn Cloudflare's proxy on for the record,
  * upload a wildcard certificate (https custom), or set https off.
+ * nodeDefault: the catch-all (*), which has no record of its own: the node
+ * answers HTTPS with its default certificate for every host it catches.
+ * Fine behind a proxy that terminates TLS and accepts it (Cloudflare's
+ * SSL/TLS Full, Cloudflare for SaaS custom hostnames); a browser warning
+ * for a host pointed straight at the node.
  */
-export const WildcardCertificate = Type.Union([Type.Literal("cloudflareEdge"), Type.Literal("noCertificate")]);
+export const WildcardCertificate = Type.Union([Type.Literal("cloudflareEdge"), Type.Literal("noCertificate"), Type.Literal("nodeDefault")]);
 
 export const DomainRedirect = Type.Object({
   /** RE2 regular expression matched against the full request URL. */
@@ -223,7 +231,13 @@ export const Domain = Type.Object({
    * level under its base that no exact domain routes. Never primary.
    */
   wildcard: Type.Optional(Type.Boolean()),
-  /** The domain other addresses (IP:port, redirects, ${{svc.URL}}) point to. One per service, never a wildcard. */
+  /**
+   * Set (true) for the catch-all (host *): every host that reaches the
+   * service's nodes and no exact or wildcard domain there routes. At most
+   * one service per node. Never primary, no DNS record, no origin check.
+   */
+  catchAll: Type.Optional(Type.Boolean()),
+  /** The domain other addresses (IP:port, redirects, ${{svc.URL}}) point to. One per service, never a wildcard or the catch-all. */
   primary: Type.Boolean(),
   /** Set when this domain only redirects (for example www to the apex). */
   forward: Type.Union([DomainForward, Type.Null()]),
@@ -292,7 +306,7 @@ export const Domain = Type.Object({
      * domains, HTTPS modes custom and off, or a domain that has had a certificate.
      */
     waitingForDns: Type.Optional(Type.Boolean()),
-    /** Wildcard domains with https acme only: how visitors get HTTPS (see WildcardCertificate). */
+    /** Wildcard and catch-all domains with https acme only: how visitors get HTTPS (see WildcardCertificate). */
     wildcard: Type.Optional(WildcardCertificate),
   }),
   /** First time the route served with a valid certificate (a wildcard domain: first time a node served its route). */
@@ -420,7 +434,7 @@ export const add = defineOp({
   kind: "mutation",
   summary: "Add a custom domain",
   description:
-    "Adds a custom domain (and optional path) to a service and returns it together with the DNS record to create. The route goes live once DNS points at the service's node and a certificate is issued. Until the panel sees the domain reach the node, its certificate waits (certificate.waitingForDns) and the node serves it over plain HTTP, without the redirect to HTTPS. Set forward to make it a redirect-only domain, for example www to the apex. When its DNS is ok or proxied, the panel checks a few seconds later, once the node has the route, that the domain reaches the node (the domain's origin in domains.list); for a service that has not deployed yet (domain.noRoute) it checks once a deployment goes live. Refused on a compose stack, which runs no container of its own (put the domain on the member that serves it), and on a cron service (reason stackParent or cronService). A host whose registrable domain does not exist (no name servers: not registered, or a typo) is still added, with domain.warning (reason registrableMissing, with didYouMean when a domain the caller can see is a likely spelling) and dns.zoneMissing. A wildcard host *.example.com routes every name one level under example.com (shop.example.com, not a.b.example.com) with the same port, path, middlewares and HTTPS redirect, below every exact domain on any service; it needs a DNS record named * (dns.expected), checked through a random name under the base (dns.probe). Let's Encrypt cannot issue wildcard certificates over HTTP-01 and the panel has no DNS-01, so with https acme the node serves its default certificate: fine behind Cloudflare's proxy with SSL/TLS Full (certificate.wildcard cloudflareEdge), a browser warning otherwise (noCertificate); upload a wildcard certificate with domains.setCertificate for Full (strict) or DNS straight to the node. A wildcard is never primary (primary true is refused, reason wildcardPrimary), and is refused (BAD_REQUEST, field host) when its base is a public suffix (reason wildcardPublicSuffix), a node's automatic-domain wildcard (wildcardNodeDomain), covers the panel's own domain (wildcardPanelDomain), or the service is the panel itself (wildcardPanelService). Nodes whose agent is older than 0.2.25 get no route for it (domain.noRoute reason agentTooOld) until they update.",
+    "Adds a custom domain (and optional path) to a service and returns it together with the DNS record to create. The route goes live once DNS points at the service's node and a certificate is issued. Until the panel sees the domain reach the node, its certificate waits (certificate.waitingForDns) and the node serves it over plain HTTP, without the redirect to HTTPS. Set forward to make it a redirect-only domain, for example www to the apex. When its DNS is ok or proxied, the panel checks a few seconds later, once the node has the route, that the domain reaches the node (the domain's origin in domains.list); for a service that has not deployed yet (domain.noRoute) it checks once a deployment goes live. Refused on a compose stack, which runs no container of its own (put the domain on the member that serves it), and on a cron service (reason stackParent or cronService). A host whose registrable domain does not exist (no name servers: not registered, or a typo) is still added, with domain.warning (reason registrableMissing, with didYouMean when a domain the caller can see is a likely spelling) and dns.zoneMissing. A wildcard host *.example.com routes every name one level under example.com (shop.example.com, not a.b.example.com) with the same port, path, middlewares and HTTPS redirect, below every exact domain on any service; it needs a DNS record named * (dns.expected), checked through a random name under the base (dns.probe). Let's Encrypt cannot issue wildcard certificates over HTTP-01 and the panel has no DNS-01, so with https acme the node serves its default certificate: fine behind Cloudflare's proxy with SSL/TLS Full (certificate.wildcard cloudflareEdge), a browser warning otherwise (noCertificate); upload a wildcard certificate with domains.setCertificate for Full (strict) or DNS straight to the node. A wildcard is never primary (primary true is refused, reason wildcardPrimary), and is refused (BAD_REQUEST, field host) when its base is a public suffix (reason wildcardPublicSuffix), a node's automatic-domain wildcard (wildcardNodeDomain), covers the panel's own domain (wildcardPanelDomain), or the service is the panel itself (wildcardPanelService). Nodes whose agent is older than 0.2.25 get no route for it (domain.noRoute reason agentTooOld) until they update. The host * alone is the catch-all (0.2.26): every host that reaches the service's nodes and no exact or wildcard domain there routes, for example custom hostnames a proxy such as Cloudflare for SaaS sends to the node with their own Host header. It has no DNS record (dns.status ok, nothing expected) and no origin check, asks Let's Encrypt nothing (the node serves its default certificate: certificate.wildcard nodeDefault), takes no uploaded certificate, is never primary (wildcardPrimary), and is refused on the panel's own service (catchAllPanelService), on a service sharing a node with another service's catch-all (catchAllTaken), and to a caller who may not edit the domains of every other service on its nodes (CONFLICT hostTaken). Nodes older than 0.2.26 get no route for it (noRoute agentTooOld).",
   input: Type.Object({
     serviceId: Id,
     host: DomainHost,
@@ -444,7 +458,7 @@ export const checkDns = defineOp({
   kind: "query",
   summary: "Check a domain's DNS",
   description:
-    "Resolves the domain through public resolvers now and classifies the answer (ok, missing, wrong target, Cloudflare proxied). Returns the records to create and a Cloudflare DNS link when the zone is on Cloudflare. The zone is never above the host's registrable domain; when that domain has no name servers, zoneMissing says so instead of a zone (with didYouMean when a domain the caller can see is a likely spelling). For a custom domain that is ok or proxied it also checks that requests to it reach the service's node (origin: node, elsewhere or unknown), which tells whether a Cloudflare-proxied record points at the node; not while the service's nodes cannot have a route for it (Domain.noRoute notDeployed, stackParent or cronService). Also refreshes the stored status, and when the check shows a domain whose certificate waits for DNS reaching the node, the node asks Let's Encrypt for it right away. For a wildcard domain it looks up a random name under the base (probe), so only the * record answers, and names the record to create *.",
+    "Resolves the domain through public resolvers now and classifies the answer (ok, missing, wrong target, Cloudflare proxied). Returns the records to create and a Cloudflare DNS link when the zone is on Cloudflare. The zone is never above the host's registrable domain; when that domain has no name servers, zoneMissing says so instead of a zone (with didYouMean when a domain the caller can see is a likely spelling). For a custom domain that is ok or proxied it also checks that requests to it reach the service's node (origin: node, elsewhere or unknown), which tells whether a Cloudflare-proxied record points at the node; not while the service's nodes cannot have a route for it (Domain.noRoute notDeployed, stackParent or cronService). Also refreshes the stored status, and when the check shows a domain whose certificate waits for DNS reaching the node, the node asks Let's Encrypt for it right away. For a wildcard domain it looks up a random name under the base (probe), so only the * record answers, and names the record to create *. The catch-all (*) has no record to check: status ok, nothing expected.",
   input: Type.Object(DomainRef),
   output: DnsCheck,
   permission: byService("domains.view"),
@@ -506,7 +520,7 @@ export const setCertificate = defineOp({
   kind: "mutation",
   summary: "Upload a custom certificate",
   description:
-    "Stores a PEM certificate chain and private key for a domain and switches it to HTTPS mode custom. Fails when the key does not match the certificate or the certificate does not cover the host. For a wildcard domain the certificate must name the wildcard itself (*.example.com), for example a Cloudflare Origin CA certificate, which Cloudflare's SSL/TLS Full (strict) accepts.",
+    "Stores a PEM certificate chain and private key for a domain and switches it to HTTPS mode custom. Fails when the key does not match the certificate or the certificate does not cover the host. For a wildcard domain the certificate must name the wildcard itself (*.example.com), for example a Cloudflare Origin CA certificate, which Cloudflare's SSL/TLS Full (strict) accepts. Refused for the catch-all (*), which always serves the node's default certificate (reason catchAll).",
   input: Type.Object({
     ...DomainRef,
     certPem: Type.String({ minLength: 100, maxLength: 65536 }),
@@ -525,7 +539,7 @@ export const setPrimary = defineOp({
   summary: "Make a domain primary",
   description:
     // biome-ignore lint/suspicious/noTemplateCurlyInString: ${{svc.VAR}} is the reference syntax, not a template
-    "Makes this the service's primary domain: IP:port access redirects here once it is live, and ${{svc.URL}} references resolve to it. The previous primary stays as a normal domain. A wildcard domain cannot be primary (reason wildcardPrimary).",
+    "Makes this the service's primary domain: IP:port access redirects here once it is live, and ${{svc.URL}} references resolve to it. The previous primary stays as a normal domain. A wildcard or catch-all domain cannot be primary (reason wildcardPrimary).",
   input: Type.Object(DomainRef),
   output: Domain,
   permission: byService("domains.edit"),
@@ -538,7 +552,7 @@ export const retryCertificate = defineOp({
   kind: "mutation",
   summary: "Regenerate a domain's certificate",
   description:
-    "Asks Let's Encrypt again for the certificate of a domain whose certificate is pending or failed, without restarting the node's proxy: every other domain keeps serving. The domain's DNS must point at the service's node (it is checked now and the op refuses otherwise); behind Cloudflare's proxy the origin check runs too, and the op refuses (reason originElsewhere) while something other than the node answers, and (reason waitingForDns) while a domain whose certificate waits for DNS is not seen reaching the node; when the check shows it reaching the node, the certificate starts. Refused (reason notDeployed, stackParent or cronService, as in Domain.noRoute) while the service's nodes cannot have a route for the domain. Allowed once a minute per domain. Let's Encrypt itself allows 5 failed validations per host name per hour, so fix what the last error names before trying again. The domain shows certificate status pending until the node reports a certificate or a new failure. Refused for a wildcard domain (reason wildcard): Let's Encrypt cannot issue it over HTTP-01.",
+    "Asks Let's Encrypt again for the certificate of a domain whose certificate is pending or failed, without restarting the node's proxy: every other domain keeps serving. The domain's DNS must point at the service's node (it is checked now and the op refuses otherwise); behind Cloudflare's proxy the origin check runs too, and the op refuses (reason originElsewhere) while something other than the node answers, and (reason waitingForDns) while a domain whose certificate waits for DNS is not seen reaching the node; when the check shows it reaching the node, the certificate starts. Refused (reason notDeployed, stackParent or cronService, as in Domain.noRoute) while the service's nodes cannot have a route for the domain. Allowed once a minute per domain. Let's Encrypt itself allows 5 failed validations per host name per hour, so fix what the last error names before trying again. The domain shows certificate status pending until the node reports a certificate or a new failure. Refused for a wildcard or catch-all domain (reason wildcard): Let's Encrypt cannot issue it over HTTP-01.",
   input: Type.Object(DomainRef),
   output: Domain,
   permission: byService("domains.edit"),

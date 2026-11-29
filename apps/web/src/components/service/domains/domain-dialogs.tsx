@@ -188,8 +188,8 @@ function HttpsSelect({ value, onChange }: { value: HttpsMode; onChange: (v: Http
   );
 }
 
-/** domains.add's DomainHost: a host name, or a wildcard "*.example.com". */
-const hostPattern = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
+/** domains.add's DomainHost: a host name, a wildcard "*.example.com", or the catch-all "*". */
+const hostPattern = /^(\*|(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62})$/;
 
 export function AddDomainDialog({
   service,
@@ -225,8 +225,8 @@ export function AddDomainDialog({
     .toLowerCase()
     .replace(/^https?:\/\//, "")
     .replace(/\/.*$/, "");
-  // A wildcard is never primary (domains.add refuses primary true for one).
-  const wildcard = cleanHost.startsWith("*.");
+  // A wildcard or the catch-all is never primary (domains.add refuses primary true for one).
+  const wildcard = cleanHost.startsWith("*");
   return (
     <DialogFrame
       open={open}
@@ -262,7 +262,7 @@ export function AddDomainDialog({
       </Field>
       {wildcard && hostPattern.test(cleanHost) && (
         <p className="m-0 text-xs text-muted-foreground" data-testid="wildcard-hint">
-          {t("serviceDomains.form.wildcardHint", { base: cleanHost.slice(2) })}
+          {cleanHost === "*" ? t("serviceDomains.form.catchAllHint") : t("serviceDomains.form.wildcardHint", { base: cleanHost.slice(2) })}
         </p>
       )}
       <ToggleRow

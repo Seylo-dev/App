@@ -277,7 +277,7 @@ func handoffLocation(h *edge.Handoffs) portgate.Handoff {
 
 // wireNetwork: RetryCertificate (cert_retry.go) is the area's only
 // AgentService method (routes and ports arrive in ServiceSpec), and it
-// advertises lb.tls.peers.v1, routing.wildcard-hosts.v1 and, with the node key, routing.origin-proof.v1
+// advertises lb.tls.peers.v1, routing.wildcard-hosts.v1, routing.catch-all.v1 and, with the node key, routing.origin-proof.v1
 // (the edge answers the panel's origin check); the edge listener, Traefik (own or the Wings
 // fork's) and the desired-state follower run as components, the edge
 // ticket key comes from each handshake, and Wings is reported in d.Facts.
@@ -294,6 +294,9 @@ func wireNetwork(reg *Registry, d *Deps) error {
 	// host, served on Traefik's default certificate with ACME (proxy
 	// wildcardPriority); the panel sends them to no other agent.
 	reg.Advertise(proxy.WildcardCapability)
+	// And the catch-all host "*" below every wildcard (proxy
+	// catchAllPriority), one service per node; also only for this agent.
+	reg.Advertise(proxy.CatchAllCapability)
 	// Every route file sends proxy.OriginPath to the edge, which signs the
 	// panel's challenge with the node key (edge/origin.go).
 	if d.Identity != nil {

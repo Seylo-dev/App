@@ -13,8 +13,8 @@
 // Before 0.2.16 it was only cleared, and a domain with its certificate was
 // never checked again, so it kept no origin for good (and behind
 // Cloudflare's proxy the Domains tab counted it as needing setup). A
-// wildcard domain with https acme has no certificate to follow: a report
-// that its route serves sets liveAt, nothing else.
+// wildcard domain or the catch-all with https acme has no certificate to
+// follow: a report that its route serves sets liveAt, nothing else.
 
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { domains as domainOps, exposures as exposureOps } from "@seylo/ops";
@@ -28,7 +28,7 @@ import { acmeHeld } from "./acme-hold";
 import { invalidateService } from "./lookup";
 import { checkWaitingDomains } from "./no-route";
 import { enqueueOriginCheck } from "./origin";
-import { isWildcardHost } from "./wildcard";
+import { isPatternHost } from "./wildcard";
 
 /** Applies one service's route reports; returns true when a row changed. */
 export function applyRouteStatus(
@@ -49,7 +49,7 @@ export function applyRouteStatus(
     if (!row) continue;
     const set: Partial<typeof domains.$inferInsert> = {};
     const held = acmeHeld(row);
-    if (row.https === "acme" && isWildcardHost(row.host)) {
+    if (row.https === "acme" && isPatternHost(row.host)) {
       // A wildcard asks Let's Encrypt nothing (wildcard.ts): its route serving is all a report says. Not about
       // DNS either: the agent checks no wildcard record, the panel's own check does.
       if (route.state === RouteState.ACTIVE && !row.liveAt) {

@@ -3824,6 +3824,7 @@ the node is offline (`modules/databases/capability.ts`).
 | `tailnet.serve.v1` (0.2.1, `wire_tailnet.go`) | The agent reads the host's tailscaled and reports it in every NodeFacts as `tailscale` (unset = no tailscaled socket, an explicit report from this agent), and follows `NodeSettings.tailnet.panel`. Without it `tailscale.get` says `agentSupported: false` and `tailscale.setServe` refuses with `agentTooOld` |
 | `routing.origin-proof.v1` (`edge.OriginCapability`, `wire_network.go`, only with the node key) | Every route file sends `GET /.well-known/<slug>-origin/<challenge>` on the route's hosts to the edge (`proxy` `addOrigin`), which answers with the node key's signature (`edge/origin.go`). The panel's origin check (`modules/domains/origin.ts`) asks only when a node of the service advertised it, and calls an answer without the proof "elsewhere" only when every node of the service did and reported the domain's route; otherwise "unknown" |
 | `routing.wildcard-hosts.v1` (0.2.25, `proxy.WildcardCapability`, `wire_network.go`) | Route files take a wildcard host (`Route.hosts` = `*.<base>`, the route's only host): exactly one label under base, ranked below every exact host on the node, and with HTTPS mode ACME the agent asks the CA for nothing and serves Traefik's default certificate. An older agent refuses `*`, and with it the service's whole route file, so the panel sends wildcard routes only to agents that advertised this (`modules/domains/wildcard.ts`; elsewhere `noRoute` `agentTooOld`) |
+| `routing.catch-all.v1` (0.2.26, `proxy.CatchAllCapability`, `wire_network.go`) | Route files take the catch-all host `*` (the route's only host): every host no other router on the node takes, ranked below every wildcard and exact host and above the Wings fork's catch-all; one service per node (`*` is an exclusive host), any number of paths; with ACME the agent asks the CA for nothing and serves Traefik's default certificate, with no origin or acme-challenge router. An older agent refuses `*` and with it the service's whole route file, so the panel sends catch-all routes only to agents that advertised this (`modules/domains/wildcard.ts nodeRoutesHost`; elsewhere `noRoute` `agentTooOld`) |
 | `node.docker-check.v1` (0.2.5, `update.DockerCheckCapability`, `wire_node.go`) | The agent looks for a newer Docker Engine by itself and reports it in every NodeFacts as `docker_update` (see "Releases and updates", Docker version check). The panel keeps the newest report per node and shows it as the node's `docker` only for agents that advertised it; an older agent's node has no `docker`, so the Machine card and Update Docker stay as before |
 | `volume.import-limits.v1` (0.2.10, `volumes.ImportLimitsCapability`, `wire_runtime.go`) | `ImportVolumeRequest.max_bytes`, `max_entries` and `sha256` hold: at most that many file bytes and archive headers, the whole stream hashes to `sha256`, and the data folder keeps `max_bytes` plus a floor (a tenth of the disk, 1 to 5 GiB) free (RESOURCE_EXHAUSTED `reason: noSpace`, `tooLarge`, `tooMany`; INVALID_ARGUMENT `reason: checksum`); with any limit set, a failure after writing started empties the volume and the agent answers at once instead of draining the stream. Imports into one volume run one after another (a second one waits for the first, its cleanup included). `ExportVolumeResponse.entries` counts what an export wrote. The panel sends an uploaded export file's volume data only to an agent that advertised it (an older one would ignore the limits); moves and clones send none and work on `volume.transfer.v1` as before |
 | `lb.tls.peers.v1` | The LB entry point answers `LoadBalancerTls.node_server_name` as SNI and takes `peers` (client CAs = the listed issuers, each copy on another node verified by its listed name). The panel lists a node under its own name only once its agent advertised this and it confirmed a certificate for that name `confirmGraceMs` (2 min) ago; before that, the shared `server_name` (an older agent answers 421 to its own name: Traefik's SNI check) |
@@ -7166,11 +7167,12 @@ APIs for other modules (all in `apps/panel/src/modules/`):
   renders ``HostRegexp(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.<QuoteMeta(base)>\.?$`)``
   (Traefik matches the lower-cased host and keeps a trailing dot, as
   `Host()` accepts one). `wildcardPriority(base, path)` =
-  `min(max(1+len(path or "/"), 2), len(base)+9)`: below every exact rule
-  that could match a name under base (at least `Host(`<label>.<base>`)`,
-  `len(base)+10`) and above the Wings fork's catch-all on web
-  (`HostRegexp(`^.+$`)`, priority 1); a longer path first, paths over
-  `len(base)+8` characters tie at the top. It is set on the websecure,
+  `clamp(9+len(path or "/"), 10, len(base)+9)` (0.2.26; 0.2.25 started the
+  band at 2): below every exact rule that could match a name under base
+  (at least `Host(`<label>.<base>`)`, `len(base)+10`) and above the
+  catch-all band (2 to 9) and the Wings fork's catch-all on web
+  (`HostRegexp(`^.+$`)`, priority 1); a longer path first, paths that
+  reach the top of the band tie there. It is set on the websecure,
   `-http`, both `-retry` halves (`putRouter` keeps an explicit priority)
   and `-lb` routers; origin, handoff and probe routers keep theirs, and
   `raiseOwned` never raises a wildcard router, the panel service's
@@ -7184,6 +7186,69 @@ APIs for other modules (all in `apps/panel/src/modules/`):
   every path, one label only, upper case and a trailing dot match, `/api`
   before `/`, the default certificate on 443, a custom wildcard
   certificate by SNI).
+- The catch-all (0.2.26, `modules/domains/wildcard.ts`): the host `*`
+  alone (`DomainHost` takes it; `minLength` is 1 now) takes every host
+  that reaches the service's nodes and no exact or wildcard domain there
+  routes, with the domain's port, path, middlewares and HTTPS redirect,
+  for custom hostnames a proxy such as Cloudflare for SaaS sends to the
+  node with their own Host header. `Domain.catchAll` is set (true);
+  `isPatternHost` (a wildcard or `*`) is what "no Let's Encrypt, never
+  primary" goes by everywhere the wildcard went by `isWildcardHost`
+  (`acmeHeld`, `acmeChallengeOnHttps`, route reports, Regenerate, the
+  primary rules, the import, the service list's address), so it is stored
+  with `cert_status` none, never held, never primary (`wildcardPrimary`,
+  its message says catch-all), and `certificate.wildcard` is `nodeDefault`
+  with `https: acme`. `domains.setCertificate` refuses it (BAD_REQUEST
+  `catchAll`): Traefik picks certificates by SNI, so one there would never
+  be served for the hosts it takes. `dns.ts checkHost("*")` looks nothing
+  up (`catchAllResult`: status ok, nothing expected or found, no zone),
+  `originApplies` is false for it (no origin check, no re-check), and
+  `DOMAINS` leaves it out (`env/graph.ts domainHosts`). Refused: on the
+  protected panel service (BAD_REQUEST `catchAllPanelService`), on a
+  service placed on a node where another service has a `*` domain, any
+  path (BAD_REQUEST `catchAllTaken`, naming that service), and to a caller
+  who may not edit the domains of every other service placed on its nodes
+  (`ownership.ts hostConflict`, CONFLICT `hostTaken`: it takes every stray
+  name pointed at those nodes). One service may have several catch-all
+  paths. `(host, path)` stays unique in the panel, so `*` with one path
+  exists once (the insert's CONFLICT says "Another service already has the
+  catch-all", reason `catchAllTaken`); another node's service can take
+  `*` with another path. The import marks a `*` domain invalid
+  (`catchAllImport`: add it on the Domains tab). A move or placement that
+  puts two services with `*` on one node is not refused by the panel: the
+  agent refuses the second route file (`*` is an exclusive host,
+  `ErrHostTaken`) and the Domains tab shows `routeWriteFailed`. Forwards
+  match any host (`(?:[^/:]+)`). Nodes: `nodeRoutesHost` picks the
+  capability by host (`routing.wildcard-hosts.v1` for a wildcard,
+  `routing.catch-all.v1` for `*`); `desired.ts` leaves a route out and
+  `noRoutes` answers `agentTooOld` per node as for wildcards. Web: the
+  add dialog's pattern takes `*` (its own hint; primary unticked and
+  locked), the row has a Catch-all chip, no DNS chip, no link, no Make
+  primary, "Node's default certificate". Tests:
+  `test/catch-all-domains.test.ts`, the MCP pattern in `test/mcp.test.ts`,
+  `domain-row.test.tsx`. The agent: `checkRouteHost` takes exactly `*`
+  (`proxy.CatchAllHost`; `**`, `*x`, `x*`, `*.`, `*.*` refused), the
+  route's only host; `rule()` renders ``HostRegexp(`^.+$`)`` with the
+  usual `PathPrefix`. The bands on a node, highest first: exact `Host`
+  rules (their length, at least 11 for `Host(`a.b`)`), wildcards
+  (`clamp(9+len(path), 10, len(base)+9)`), the catch-all
+  (`catchAllPriority` = `clamp(1+len(path or "/"), 2, 9)`, `/` is 2,
+  `/api` 5, paths over 8 characters tie at 9), the Wings fork's catch-all
+  (1). Set on the websecure, `-http`, both `-retry` and `-lb` routers,
+  never raised by `raiseOwned`. ACME: `tls: {}` with no resolver, the
+  redirect as asked, `acme_hold` ignored, no acme-challenge router, and no
+  origin router either (the panel asks no origin of it, and one matching
+  every host would answer checks meant for other domains). `Hosts()` lists
+  `*` as exclusive, so `checkHostsLocked` refuses a second service on the
+  node (`ErrHostTaken`) while one service may have several paths.
+  `Status` reports it ACTIVE without certificate facts, `dnsMismatch`
+  skips it, `RetryCertificate` answers `ErrNotACME`. Tests:
+  `catchall_test.go` and `catchall_integration_test.go` (real Traefik:
+  exact, wildcard and catch-all files plus a priority-1 catch-all; an
+  unrelated host, upper case, a two-level name under the wildcard's base
+  and the base itself reach the catch-all over HTTP and HTTPS with the
+  default certificate, the wildcard's names and the exact host never do,
+  a second service's `*` is refused while the first keeps serving).
 
 ## Web app
 

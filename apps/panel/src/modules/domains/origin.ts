@@ -78,7 +78,7 @@ import { settleHold } from "./acme-hold";
 import { invalidateService } from "./lookup";
 import { unroutableDomain } from "./no-route";
 import type { DomainRow } from "./rows";
-import { probeHost } from "./wildcard";
+import { isCatchAllHost, probeHost } from "./wildcard";
 
 /** Advertised by agents whose edge answers the origin path (go/internal/edge OriginCapability). */
 export const originCapability = "routing.origin-proof.v1";
@@ -91,8 +91,9 @@ export function originSignedBytes(host: string, challenge: string): Uint8Array {
   return new TextEncoder().encode(`${originContext}\0${host}\0${challenge}`);
 }
 
-/** The custom domains the check is for, and the DNS states it runs in. */
-export function originApplies(row: Pick<DomainRow, "auto" | "forward">, dnsStatus: DnsStatus): boolean {
+/** The custom domains the check is for (not the catch-all, which has no name to ask), and the DNS states it runs in. */
+export function originApplies(row: Pick<DomainRow, "auto" | "forward"> & { host?: string }, dnsStatus: DnsStatus): boolean {
+  if (row.host !== undefined && isCatchAllHost(row.host)) return false;
   return !row.auto && !row.forward && (dnsStatus === "ok" || dnsStatus === "proxied");
 }
 

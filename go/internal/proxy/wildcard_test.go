@@ -39,7 +39,7 @@ func TestCheckRouteHostWildcards(t *testing.T) {
 			t.Errorf("%s refused: %v", h, err)
 		}
 	}
-	for _, h := range []string{"*.com", "*", "*.", "a.*.example.com", "**.example.com", "*b.example.com", "*.*.example.com",
+	for _, h := range []string{"*.com", "**", "*x", "*.", "a.*.example.com", "**.example.com", "*b.example.com", "*.*.example.com",
 		"*.-x.com", "*.exam`ple.com", "*.example.com/", "x*.example.com", "*.Example.com"} {
 		if err := checkRouteHost(h); !errors.Is(err, ErrInvalidRoute) {
 			t.Errorf("%s accepted", h)
@@ -91,14 +91,15 @@ func TestWildcardRuleMatchesOneLabel(t *testing.T) {
 
 // Every exact Host() router that can match a name under the base has a
 // rule of at least len(base)+10 characters, Traefik's default priority;
-// the band stays below it and above the Wings fork's catch-all (1).
+// the band stays below it and above every catch-all router (2 .. 9) and
+// the Wings fork's catch-all (1).
 func TestWildcardPriorityBand(t *testing.T) {
-	for _, base := range []string{"x.co", "starsell.net", "a.very.long.example.co.il"} {
+	for _, base := range []string{"a.b", "x.co", "starsell.net", "a.very.long.example.co.il"} {
 		shortest := len(fmt.Sprintf("Host(`a.%s`)", base))
 		for _, path := range []string{"", "/", "/a", "/api", "/api/v2/very/long/path/that/goes/on/" + strings.Repeat("x", 300)} {
 			p := wildcardPriority(base, path)
-			if p < 2 || p >= shortest {
-				t.Errorf("%s %q: priority %d outside [2, %d)", base, path, p, shortest)
+			if p <= catchAllBandTop || p >= shortest {
+				t.Errorf("%s %q: priority %d outside (%d, %d)", base, path, p, catchAllBandTop, shortest)
 			}
 		}
 	}
@@ -106,7 +107,7 @@ func TestWildcardPriorityBand(t *testing.T) {
 		!(wildcardPriority("starsell.net", "/api/v2") > wildcardPriority("starsell.net", "/api")) {
 		t.Error("a longer path does not come first")
 	}
-	if wildcardPriority("starsell.net", "") != wildcardPriority("starsell.net", "/") || wildcardPriority("starsell.net", "/") != 2 {
+	if wildcardPriority("starsell.net", "") != wildcardPriority("starsell.net", "/") || wildcardPriority("starsell.net", "/") != 10 {
 		t.Error("the whole host is not at the bottom of the band")
 	}
 }

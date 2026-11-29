@@ -47,7 +47,7 @@ import { compareVersions, customImage, imageRelease } from "../databases/version
 import { hasBuildx } from "../deployments/source";
 import { checkCertificate, checkRedirects, normalizeCidrs } from "../domains/checks";
 import { assertCertificateNames, hostConflict } from "../domains/ownership";
-import { isWildcardHost, wildcardProblem } from "../domains/wildcard";
+import { isPatternHost, wildcardProblem } from "../domains/wildcard";
 import { buildEnvGraph } from "../env/graph";
 import { checkEnvReferences } from "../env/ops";
 import { readProjectEnv } from "../env/store";
@@ -631,7 +631,7 @@ export function planImport(ctx: OpContext, row: ImportRow, opened: Opened, choic
         isPrimary: false,
         middlewares,
         dnsStatus: "unknown",
-        certStatus: https === "off" ? "none" : https === "custom" ? "valid" : isWildcardHost(d.host) ? "none" : "pending",
+        certStatus: https === "off" ? "none" : https === "custom" ? "valid" : isPatternHost(d.host) ? "none" : "pending",
       });
     }
   }
@@ -677,8 +677,8 @@ export function planImport(ctx: OpContext, row: ImportRow, opened: Opened, choic
   const primary =
     domainInserts.find(
       (d) =>
-        !d.forward && !isWildcardHost(d.host) && doc.domains.some((f) => f.isPrimary && f.host === d.host && f.pathPrefix === d.pathPrefix),
-    ) ?? domainInserts.find((d) => !d.forward && !isWildcardHost(d.host));
+        !d.forward && !isPatternHost(d.host) && doc.domains.some((f) => f.isPrimary && f.host === d.host && f.pathPrefix === d.pathPrefix),
+    ) ?? domainInserts.find((d) => !d.forward && !isPatternHost(d.host));
   if (primary) primary.isPrimary = true;
   for (const r of domainRows) r.primary = !!primary && primary.host === r.host && primary.pathPrefix === r.pathPrefix;
 

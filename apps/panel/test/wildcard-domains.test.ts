@@ -90,7 +90,7 @@ describe("wildcard hosts in domains.add", () => {
       redirectToHttps: true,
       url: "https://*.starsell.net",
     });
-    for (const host of ["a.*.starsell.net", "**.starsell.net", "*starsell.net", "*.com", "*", "*.*.starsell.net", "shop.*"]) {
+    for (const host of ["a.*.starsell.net", "**.starsell.net", "*starsell.net", "*.com", "*.*.starsell.net", "shop.*"]) {
       const refused = await callOp(panel, domainOps.add, { serviceId: service.id, host }, { cookie });
       expect([host, refused.status]).toEqual([host, 400]);
     }

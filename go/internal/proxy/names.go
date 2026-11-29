@@ -112,6 +112,21 @@ func checkHost(host string) error {
 // advertised it.
 const WildcardCapability = "routing.wildcard-hosts.v1"
 
+// CatchAllHost is the route host of a catch-all route: every host that no
+// other router on the node takes (catchAllPriority), for example the
+// merchants' own domains Cloudflare for SaaS sends to a fallback origin.
+// It is its route's only host, and only one service on a node may have it
+// (Hosts lists it as exclusive).
+const CatchAllHost = "*"
+
+// CatchAllCapability is advertised by agents whose route files take the
+// catch-all host "*": every host no exact or wildcard route takes, below
+// every wildcard (catchAllPriority), served with HTTPS mode ACME on
+// Traefik's default certificate. An older agent refuses the whole route
+// file of a service with "*", so the panel sends catch-all routes only to
+// agents that advertised it.
+const CatchAllCapability = "routing.catch-all.v1"
+
 // wildcardBase returns "example.com" for the route host "*.example.com"
 // and ok; ok is false for every other host.
 func wildcardBase(host string) (string, bool) {
@@ -119,11 +134,14 @@ func wildcardBase(host string) (string, bool) {
 }
 
 // checkRouteHost accepts what a route's hosts may be: a host name
-// (checkHost), or a wildcard "*.<base>" with exactly one leading "*"
-// label and a base of at least two labels that passes checkHost. Only
-// route hosts take wildcards: tool hosts, database certificate hosts and
-// LB names stay plain host names.
+// (checkHost), a wildcard "*.<base>" with exactly one leading "*" label
+// and a base of at least two labels that passes checkHost, or the
+// catch-all "*" alone. Only route hosts take these: tool hosts, database
+// certificate hosts and LB names stay plain host names.
 func checkRouteHost(host string) error {
+	if host == CatchAllHost {
+		return nil
+	}
 	base, wild := wildcardBase(host)
 	if !wild {
 		return checkHost(host)
@@ -142,23 +160,53 @@ func wildcardHostRegexp(base string) string {
 	return `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.` + regexp.QuoteMeta(base) + `\.?$`
 }
 
+// Priority bands of the routes that match more than one host. Traefik
+// ranks routers by priority, by default the rule's length, so a HostRegexp
+// rule could outrank an exact Host rule. On a node the order is:
+//
+//	exact hosts     Host(`<host>`): the rule's length, at least 11
+//	                (Host(`a.b`), the shortest host the panel takes);
+//	wildcards       10 .. len(base)+9 (wildcardPriority);
+//	catch-all       2 .. 9 (catchAllPriority);
+//	Wings fork      HostRegexp(`^.+$`) on web at priority 1, which
+//	                redirects plain HTTP to HTTPS (next to Wings only).
+//
+// Within a band a longer path prefix comes first. Agents from 0.2.25 put
+// wildcards at 2 .. len(base)+9; the catch-all band below them came with
+// routing.catch-all.v1.
+const (
+	catchAllBandTop   = 9
+	wildcardBandFloor = catchAllBandTop + 1
+)
+
 // wildcardPriority is the priority of every router of a wildcard route
-// ("*.<base>" with the path prefix path). Traefik ranks routers by
-// priority, by default the rule's length, so a HostRegexp rule could
-// outrank an exact Host rule for a name under the base. The band sits
-// below every exact router that can match such a name: its rule is at
-// least Host(`<label>.<base>`), len(base)+10 characters. And above the
-// Wings fork's catch-all on web (HostRegexp(`^.+$`), priority 1, which
-// redirects plain HTTP to HTTPS), so a wildcard with HTTPS off or held
-// serves plain HTTP. Within the band a longer path prefix comes first;
-// paths longer than the band (len(base)+8 characters) tie at its top.
-// Two wildcards with different bases never match the same name (one
-// label only), so their bands need no order between them.
+// ("*.<base>" with the path prefix path). The band sits below every exact
+// router that can match a name under the base (its rule is at least
+// Host(`<label>.<base>`), len(base)+10 characters) and above every
+// catch-all router, so a name under the base goes to the wildcard before
+// the catch-all, and both before the Wings fork's catch-all (a wildcard
+// with HTTPS off serves plain HTTP). Within the band a longer path prefix
+// comes first; paths of len(base) characters or more tie at its top. Two
+// wildcards with different bases never match the same name (one label
+// only), so their bands need no order between them. A base has at least
+// two labels (three characters), so the band is never empty.
 func wildcardPriority(base, path string) int {
 	if path == "" {
 		path = "/"
 	}
-	return min(max(1+len(path), 2), len(base)+9)
+	return min(max(catchAllBandTop+len(path), wildcardBandFloor), len(base)+9)
+}
+
+// catchAllPriority is the priority of every router of a catch-all route
+// ("*" with the path prefix path): below every wildcard and exact router,
+// above the Wings fork's catch-all (priority 1), so a host nobody else
+// routes reaches the service on plain HTTP too. A longer path prefix comes
+// first; paths over 8 characters tie at the top of the band.
+func catchAllPriority(path string) int {
+	if path == "" {
+		path = "/"
+	}
+	return min(max(1+len(path), 2), catchAllBandTop)
 }
 
 func checkPath(path string) error {

@@ -362,5 +362,29 @@ test("a wildcard pointing straight at the node: no certificate, the note says wh
 test("a wildcard on a node whose agent is too old says to update that node", async () => {
   const shown = text(await render(wildcard({ noRoute: { reason: "agentTooOld", nodeId: "nod0000000000001", nodeName: "il-ra" } })));
   expect(shown).toContain("Update il-ra");
-  expect(shown).toContain("il-ra runs an agent that does not route wildcard domains yet");
+  expect(shown).toContain("il-ra runs an agent that does not route wildcard or catch-all domains yet");
+});
+
+// The catch-all (0.2.26): a Catch-all chip, no DNS chip (no record of its own), no link, the node's default
+// certificate, nothing to set up.
+test("the catch-all: Catch-all chip, the node's default certificate, no DNS chip, nothing to fix", async () => {
+  const d = domain({
+    host: "*",
+    url: "https://*",
+    primary: false,
+    catchAll: true,
+    dnsStatus: "ok",
+    targetPort: 3700,
+    liveAt: new Date(Date.now() - day).toISOString(),
+    certificate: { status: "none", expiresAt: null, issuer: null, error: null, wildcard: "nodeDefault" },
+  });
+  const html = await render(d);
+  const shown = text(html);
+  expect(html).toContain('data-testid="catch-all-chip"');
+  expect(html).not.toContain('data-testid="wildcard-chip"');
+  expect(html).not.toContain('data-testid="dns-chip"');
+  expect(html).toContain('data-state="nodeDefault"');
+  expect(shown).toContain("Node's default certificate");
+  expect(html).not.toContain('href="https://*"');
+  expect(domainNeedsSetup(d)).toBe(false);
 });

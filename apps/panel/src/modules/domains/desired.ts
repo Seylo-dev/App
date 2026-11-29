@@ -24,7 +24,7 @@ import { effectiveToken, tunnelActive, tunnelRow } from "../tunnels/logic";
 import { acmeChallengeOnHttps, acmeHeld } from "./acme-hold";
 import { serviceNodes } from "./lookup";
 import { type DomainRow, serviceDomains } from "./rows";
-import { isWildcardHost, nodeRoutesWildcards, wildcardBase } from "./wildcard";
+import { isCatchAllHost, isWildcardHost, nodeRoutesHost, wildcardBase } from "./wildcard";
 
 type Routing = MessageInitShape<typeof RoutingSchema>;
 type Route = MessageInitShape<typeof RouteSchema>;
@@ -49,8 +49,12 @@ function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** The host part of a forward's regular expression: a wildcard matches one label under its base (non-capturing, so $1 stays the path). */
+/**
+ * The host part of a forward's regular expression: a wildcard matches one label under its base, the catch-all any
+ * host (non-capturing, so $1 stays the path).
+ */
 function hostPattern(host: string): string {
+  if (isCatchAllHost(host)) return "(?:[^/:]+)";
   return isWildcardHost(host) ? `(?:[A-Za-z0-9-]+)\\.${escapeRegex(wildcardBase(host))}` : escapeRegex(host);
 }
 
@@ -112,11 +116,11 @@ export function serviceNetworking(
   const { db } = deps;
   const own = servicePageRow(db, serviceId);
   const page = effectivePage(db, serviceId).html;
-  // A wildcard host only to agents that route it (wildcard.ts): an older one refuses "*", and with it the whole route file.
-  const wildcards = nodeRoutesWildcards(db, null, nodeId);
+  // A wildcard or the catch-all only to agents that route it (wildcard.ts): an older one refuses "*", and with it the
+  // whole route file.
   const routing: Routing = {
     routes: serviceDomains(db, serviceId)
-      .filter((row) => wildcards || !isWildcardHost(row.host))
+      .filter((row) => nodeRoutesHost(db, null, nodeId, row.host))
       .map((row) => domainRoute(deps, row)),
     maintenance: { enabled: own?.enabled ?? false, html: page },
     statusPage: { enabled: true, html: page },

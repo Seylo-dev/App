@@ -19,7 +19,7 @@ import { enqueueOriginCheck, originApplies, originProvable } from "./origin";
 import { assertCertificateNames, assertHostAvailable, type HostCaller } from "./ownership";
 import { checkDomain } from "./recheck";
 import { type DomainRow, getDomain, primaryDomain, serviceDomains, toDomain } from "./rows";
-import { assertNotWildcardPrimary, assertWildcardAllowed, isWildcardHost } from "./wildcard";
+import { assertNotWildcardPrimary, assertWildcardAllowed, isCatchAllHost, isPatternHost } from "./wildcard";
 
 const changedOps = [domainOps.list.id, exposureOps.get.id, envOps.references.id];
 
@@ -58,9 +58,10 @@ export function insertDomain(caller: HostCaller, db: PanelDb, values: typeof dom
     .where(and(eq(domains.host, values.host), eq(domains.pathPrefix, values.pathPrefix ?? "/")))
     .get();
   if (taken) {
-    throw new OpError("CONFLICT", `${values.host}${values.pathPrefix === "/" ? "" : values.pathPrefix} is already in use.`, {
-      field: "host",
-    });
+    const where = `${values.host}${values.pathPrefix === "/" ? "" : values.pathPrefix}`;
+    // (host, path) is unique in the panel: a catch-all with one path exists once, on one service.
+    const message = values.host === "*" ? `Another service already has the catch-all ${where}.` : `${where} is already in use.`;
+    throw new OpError("CONFLICT", message, { field: "host", ...(values.host === "*" ? { reason: "catchAllTaken" } : {}) });
   }
   return db.insert(domains).values(values).returning().get();
 }
@@ -141,8 +142,9 @@ export const add = implement(domainOps.add, async (input, ctx) => {
       field: "https",
     });
   }
-  // A wildcard: not over a public suffix, a node's automatic-domain wildcard or the panel's domain, never primary (wildcard.ts).
-  const wildcard = isWildcardHost(input.host);
+  // A wildcard: not over a public suffix, a node's automatic-domain wildcard or the panel's domain; the catch-all: one
+  // service per node, not the panel's. Neither is ever primary (wildcard.ts).
+  const wildcard = isPatternHost(input.host);
   assertWildcardAllowed(ctx.db, input.host, service.id);
   if (wildcard && input.primary === true) assertNotWildcardPrimary(input.host);
   const targetPort = targetPortFor(ctx.db, service, input.targetPort);
@@ -175,7 +177,7 @@ export const add = implement(domainOps.add, async (input, ctx) => {
   afterChange(ctx, service.id);
   // The node writes the route a moment from now; the origin check waits for it (origin.ts). A service that
   // has not deployed yet has no route to check: its deployment going live starts the check (no-route.ts).
-  // A wildcard has none either on a node whose agent does not route wildcards yet (no-route.ts agentTooOld).
+  // A wildcard or catch-all has none either on a node whose agent does not route it yet (no-route.ts agentTooOld).
   const noRoute = unroutable(ctx.db, service) ?? (wildcard ? (noRoutes(ctx, service, [row]).get(row.id) ?? null) : null);
   if (originApplies(row, dns.status) && !noRoute) enqueueOriginCheck(ctx, row.id);
   return {
@@ -232,7 +234,7 @@ export const update = implement(domainOps.update, (input, ctx) => {
       forward: input.forward === undefined ? row.forward : input.forward,
       // A new HTTPS mode needs a new certificate state; custom certificates are valid on upload, a wildcard gets none from ACME.
       ...(https !== row.https
-        ? { certStatus: https === "off" ? "none" : https === "custom" ? "valid" : isWildcardHost(row.host) ? "none" : "pending" }
+        ? { certStatus: https === "off" ? "none" : https === "custom" ? "valid" : isPatternHost(row.host) ? "none" : "pending" }
         : {}),
     })
     .where(eq(domains.id, row.id))
@@ -286,6 +288,14 @@ export const setMiddlewares = implement(domainOps.setMiddlewares, async (input, 
 
 export const setCertificate = implement(domainOps.setCertificate, (input, ctx) => {
   const row = requireDomain(ctx.db, input.serviceId, input.domainId);
+  if (isCatchAllHost(row.host)) {
+    // Traefik picks a certificate by the name asked for (SNI): one on the catch-all would never be served for the hosts it takes.
+    throw new OpError(
+      "BAD_REQUEST",
+      "The catch-all serves the node's default certificate for every host it takes. Upload certificates on exact or wildcard domains.",
+      { field: "certPem", reason: "catchAll" },
+    );
+  }
   const checked = checkCertificate(row.host, input.certPem, input.privateKey);
   // Traefik keeps one certificate store per node: every name on it is served for that host.
   assertCertificateNames(ctx, input.certPem, row.serviceId);
@@ -326,7 +336,7 @@ export const remove = implement(domainOps.remove, (input, ctx) => {
         .where(eq(domains.serviceId, input.serviceId))
         .orderBy(asc(domains.createdAt))
         .all()
-        .find((d) => !d.forward && !isWildcardHost(d.host));
+        .find((d) => !d.forward && !isPatternHost(d.host));
       if (promote) tx.update(domains).set({ isPrimary: true }).where(eq(domains.id, promote.id)).run();
     }
   });

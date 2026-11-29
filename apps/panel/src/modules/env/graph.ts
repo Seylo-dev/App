@@ -119,13 +119,15 @@ function builtinsFor(deps: Pick<Deps, "db" | "secrets">, row: ServiceRow): { bui
 /**
  * Every host the service answers on, for DOMAINS: in the Domains tab's
  * order (primary first, then oldest first), redirect-only domains left
- * out, a host with several paths once, wildcard hosts as written.
+ * out, a host with several paths once, wildcard hosts as written, the
+ * catch-all (*) left out.
  */
 export function domainHosts(db: Deps["db"], serviceId: string): string[] {
   const hosts: string[] = [];
   const seen = new Set<string>();
   for (const row of serviceDomains(db, serviceId)) {
-    if (row.forward) continue;
+    // The catch-all is no host to name: every host no other domain routes.
+    if (row.forward || row.host === "*") continue;
     const key = row.host.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
