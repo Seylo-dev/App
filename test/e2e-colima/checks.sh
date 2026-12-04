@@ -1275,7 +1275,8 @@ check_12() {
   runs=$(api cron.runs "{\"serviceId\":\"$vol\",\"cronJobId\":\"$job\",\"limit\":20}")
   expect "run-now result in the history ($(printf '%s' "$runs" | jq -c '[.runs[] | select(.manual) | {result, exitCode}]'))" \
     sh -c "printf '%s' '$runs' | jq -e '[.runs[] | select(.manual and .result==\"succeeded\")] | length >= 1'"
-  wait_for 100 "a scheduled run" sched_runs_ge "$vol" "$job" 1 || true
+  # A tick while the run-now still runs is skipped (concurrency forbid), so wait for one that ran.
+  wait_for 130 "a scheduled run that succeeded" sched_ok_ge "$vol" "$job" 1 || true
   runs=$(api cron.runs "{\"serviceId\":\"$vol\",\"cronJobId\":\"$job\",\"limit\":20}")
   expect "a scheduled run in the history ($(printf '%s' "$runs" | jq -c '[.runs[] | select(.manual|not) | {result, startedAt}] | .[0:2]'))" \
     sh -c "printf '%s' '$runs' | jq -e '[.runs[] | select((.manual|not) and .result==\"succeeded\")] | length >= 1'"
@@ -1295,7 +1296,7 @@ check_12() {
   ev "runs that started while the panel was down: $during ($(printf '%s' "$runs" | jq -c --arg a "$tdown" --arg b "$tup" '[.runs[] | select(.startedAt >= $a and .startedAt <= $b) | {startedAt, result}]'))"
   expect "cron kept running while the panel was down (2 or more runs in 150s)" test "$during" -ge 2
 }
-sched_runs_ge() { api cron.runs "{\"serviceId\":\"$1\",\"cronJobId\":\"$2\",\"limit\":20}" | jq -e --argjson n "$3" '[.runs[] | select((.manual|not) and .result!="running")] | length >= $n' >/dev/null; }
+sched_ok_ge() { api cron.runs "{\"serviceId\":\"$1\",\"cronJobId\":\"$2\",\"limit\":20}" | jq -e --argjson n "$3" '[.runs[] | select((.manual|not) and .result=="succeeded")] | length >= $n' >/dev/null; }
 
 check_13() {
   need_key || return 3

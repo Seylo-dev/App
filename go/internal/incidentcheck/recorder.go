@@ -47,8 +47,12 @@ func (c *Checker) traffic(_ context.Context, w window) *result {
 			PanelConnected: m.PanelConnected,
 		})
 	}
-	r.h("Per-minute counters of the main interface from the connectivity recorder, %d minutes from %s to %s (UTC).",
-		len(minutes), minutes[0].Start.Format("2006-01-02 15:04"), minutes[len(minutes)-1].Start.Format("2006-01-02 15:04"))
+	count := fmt.Sprintf("%d minutes", len(minutes))
+	if len(minutes) == 1 {
+		count = "1 minute"
+	}
+	r.h("Per-minute counters of the main interface from the connectivity recorder, %s from %s to %s (UTC).",
+		count, minutes[0].Start.Format("2006-01-02 15:04"), minutes[len(minutes)-1].Start.Format("2006-01-02 15:04"))
 	r.h("Runs of minutes in the same state are one row: rx and tx are per minute (the run's average), errors, drops and probes are the run's totals. Each minute probes the gateway and 1.1.1.1 six times.")
 	r.body = trafficTable(minutes, oneDay(w))
 	return r
