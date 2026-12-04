@@ -38,6 +38,9 @@ export const pushEvents = [
   "update_failed",
   "approval_requested",
   "security_change",
+  "incident_opened",
+  "incident_analyzed",
+  "incident_still_down",
 ] as const satisfies readonly AlertEventName[];
 export type PushEventName = (typeof pushEvents)[number];
 export const PushEvent = Type.Union(pushEvents.map((event) => Type.Literal(event)));

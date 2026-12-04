@@ -67,6 +67,8 @@ test("a 0.2.15 panel.db updates through 0021-0025 at start and keeps its rows", 
     "0025_domain_origin_unknown_since",
     // 0.2.17
     "0026_node_dns_cache",
+    // 0.2.27
+    "0027_incidents",
   ]);
   const dir = mkdtempSync(join(tmpdir(), "seylo-upgrade-0215-"));
   try {

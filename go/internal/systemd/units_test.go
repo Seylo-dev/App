@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type call struct {
@@ -135,5 +136,28 @@ not json
 	}
 	if !slices.Contains((*calls)[0].args, "20") {
 		t.Fatalf("args = %v", (*calls)[0].args)
+	}
+}
+
+// TestJournalRange: Since alone reads everything after it (AgentLogs);
+// Since with Until reads the last Tail lines of the range (the incident
+// checks' AGENT_LOG).
+func TestJournalRange(t *testing.T) {
+	since := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 12, 4, 11, 0, 0, 500_000_000, time.UTC)
+	u, calls := recordingUnits("", nil)
+	if _, err := u.Journal(context.Background(), AgentUnit, JournalOptions{Tail: 20, Since: since}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.Journal(context.Background(), AgentUnit, JournalOptions{Tail: 400, Since: since, Until: until}); err != nil {
+		t.Fatal(err)
+	}
+	if a := (*calls)[0].args; slices.Contains(a, "--lines") || slices.Contains(a, "--until") {
+		t.Fatalf("since only = %v", a)
+	}
+	a := (*calls)[1].args
+	want := []string{"--since", "@1796378400", "--until", "@1796382001", "--lines", "400"} // until rounded up
+	if got := a[len(a)-len(want):]; !slices.Equal(got, want) {
+		t.Fatalf("range = %v, want ... %v", a, want)
 	}
 }

@@ -117,6 +117,11 @@ func TestRedactIsIdempotentAndOptional(t *testing.T) {
 	if !strings.Contains(Redact("mail me at a@b.co", RedactOptions{}), "a@b.co") {
 		t.Fatal("emails kept when Emails is off")
 	}
+	// Times of day look like IPv6 to the address rule; they stay.
+	times := "Thu 2026-12-04 10:50:00 UTC, 10:50:10-10:59:30 via 2a01:4f8:c17:1234:0:0:0:1"
+	if got := Redact(times, RedactOptions{IPs: true}); got != "Thu 2026-12-04 10:50:00 UTC, 10:50:10-10:59:30 via "+Marker {
+		t.Fatalf("times = %q", got)
+	}
 	plain := "level=info msg=\"deploy finished\" service_id=abc generation=4 password_set=true"
 	if got := Redact(plain, RedactOptions{}); !strings.Contains(got, "deploy finished") || !strings.Contains(got, "generation=4") {
 		t.Fatalf("plain log line damaged: %q", got)

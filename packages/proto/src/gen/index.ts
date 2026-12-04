@@ -15,6 +15,7 @@ export * from "./seylo/agent/v1/events_pb";
 export * from "./seylo/agent/v1/exec_pb";
 export * from "./seylo/agent/v1/fs_pb";
 export * from "./seylo/agent/v1/handshake_pb";
+export * from "./seylo/agent/v1/incident_pb";
 export * from "./seylo/agent/v1/logs_pb";
 export * from "./seylo/agent/v1/metrics_pb";
 export * from "./seylo/agent/v1/node_ops_pb";

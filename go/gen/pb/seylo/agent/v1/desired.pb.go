@@ -187,6 +187,10 @@ type NodeSettings struct {
 	// The visitor's country as a request header for the apps on this node.
 	// Unset (older panels) means off. Added in 0.2.24.
 	CountryHeader *CountryHeader `protobuf:"bytes,14,opt,name=country_header,json=countryHeader,proto3" json:"country_header,omitempty"`
+	// The connectivity recorder for incidents (incident.proto). Unset (older
+	// panels, nodes nobody watches) means off: the agent stops recording and
+	// keeps the files it has until they age out. Added in 0.2.27.
+	Connectivity  *ConnectivityRecorder `protobuf:"bytes,15,opt,name=connectivity,proto3" json:"connectivity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -315,6 +319,13 @@ func (x *NodeSettings) GetDnsCache() *DnsCache {
 func (x *NodeSettings) GetCountryHeader() *CountryHeader {
 	if x != nil {
 		return x.CountryHeader
+	}
+	return nil
+}
+
+func (x *NodeSettings) GetConnectivity() *ConnectivityRecorder {
+	if x != nil {
+		return x.Connectivity
 	}
 	return nil
 }
@@ -1260,7 +1271,7 @@ var File_seylo_agent_v1_desired_proto protoreflect.FileDescriptor
 
 const file_seylo_agent_v1_desired_proto_rawDesc = "" +
 	"\n" +
-	"\x1cseylo/agent/v1/desired.proto\x12\x0eseylo.agent.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cseylo/agent/v1/routing.proto\x1a\x1cseylo/agent/v1/service.proto\x1a\x1cseylo/agent/v1/tailnet.proto\"\xd9\x01\n" +
+	"\x1cseylo/agent/v1/desired.proto\x12\x0eseylo.agent.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1dseylo/agent/v1/incident.proto\x1a\x1cseylo/agent/v1/routing.proto\x1a\x1cseylo/agent/v1/service.proto\x1a\x1cseylo/agent/v1/tailnet.proto\"\xd9\x01\n" +
 	"\fDesiredState\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x127\n" +
 	"\bservices\x18\x02 \x03(\v2\x1b.seylo.agent.v1.ServiceSpecR\bservices\x12:\n" +
@@ -1268,7 +1279,7 @@ const file_seylo_agent_v1_desired_proto_rawDesc = "" +
 	"\bsettings\x18\x04 \x01(\v2\x1c.seylo.agent.v1.NodeSettingsR\bsettings\"/\n" +
 	"\x0eProjectNetwork\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\xb5\x05\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\xff\x05\n" +
 	"\fNodeSettings\x12=\n" +
 	"\vmaintenance\x18\x01 \x01(\v2\x1b.seylo.agent.v1.MaintenanceR\vmaintenance\x12&\n" +
 	"\x0fgames_first_cpu\x18\x02 \x01(\bR\rgamesFirstCpu\x12\x1d\n" +
@@ -1287,7 +1298,8 @@ const file_seylo_agent_v1_desired_proto_rawDesc = "" +
 	"\atailnet\x18\v \x01(\v2\x1c.seylo.agent.v1.TailnetServeR\atailnet\x12\x1b\n" +
 	"\tnode_name\x18\f \x01(\tR\bnodeName\x125\n" +
 	"\tdns_cache\x18\r \x01(\v2\x18.seylo.agent.v1.DnsCacheR\bdnsCache\x12D\n" +
-	"\x0ecountry_header\x18\x0e \x01(\v2\x1d.seylo.agent.v1.CountryHeaderR\rcountryHeader\"\x87\x01\n" +
+	"\x0ecountry_header\x18\x0e \x01(\v2\x1d.seylo.agent.v1.CountryHeaderR\rcountryHeader\x12H\n" +
+	"\fconnectivity\x18\x0f \x01(\v2$.seylo.agent.v1.ConnectivityRecorderR\fconnectivity\"\x87\x01\n" +
 	"\rCountryHeader\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12,\n" +
 	"\x12maxmind_account_id\x18\x02 \x01(\tR\x10maxmindAccountId\x12.\n" +
@@ -1389,7 +1401,8 @@ var file_seylo_agent_v1_desired_proto_goTypes = []any{
 	(*ServiceSpec)(nil),            // 18: seylo.agent.v1.ServiceSpec
 	(*Maintenance)(nil),            // 19: seylo.agent.v1.Maintenance
 	(*TailnetServe)(nil),           // 20: seylo.agent.v1.TailnetServe
-	(*durationpb.Duration)(nil),    // 21: google.protobuf.Duration
+	(*ConnectivityRecorder)(nil),   // 21: seylo.agent.v1.ConnectivityRecorder
+	(*durationpb.Duration)(nil),    // 22: google.protobuf.Duration
 }
 var file_seylo_agent_v1_desired_proto_depIdxs = []int32{
 	18, // 0: seylo.agent.v1.DesiredState.services:type_name -> seylo.agent.v1.ServiceSpec
@@ -1402,16 +1415,17 @@ var file_seylo_agent_v1_desired_proto_depIdxs = []int32{
 	20, // 7: seylo.agent.v1.NodeSettings.tailnet:type_name -> seylo.agent.v1.TailnetServe
 	4,  // 8: seylo.agent.v1.NodeSettings.dns_cache:type_name -> seylo.agent.v1.DnsCache
 	3,  // 9: seylo.agent.v1.NodeSettings.country_header:type_name -> seylo.agent.v1.CountryHeader
-	7,  // 10: seylo.agent.v1.LoadBalancerTls.peers:type_name -> seylo.agent.v1.LoadBalancerPeer
-	21, // 11: seylo.agent.v1.LogRetention.max_age:type_name -> google.protobuf.Duration
-	0,  // 12: seylo.agent.v1.SyncDesiredRequest.state:type_name -> seylo.agent.v1.DesiredState
-	11, // 13: seylo.agent.v1.SyncDesiredResponse.refused:type_name -> seylo.agent.v1.RefusedService
-	18, // 14: seylo.agent.v1.ApplyServiceRequest.service:type_name -> seylo.agent.v1.ServiceSpec
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	21, // 10: seylo.agent.v1.NodeSettings.connectivity:type_name -> seylo.agent.v1.ConnectivityRecorder
+	7,  // 11: seylo.agent.v1.LoadBalancerTls.peers:type_name -> seylo.agent.v1.LoadBalancerPeer
+	22, // 12: seylo.agent.v1.LogRetention.max_age:type_name -> google.protobuf.Duration
+	0,  // 13: seylo.agent.v1.SyncDesiredRequest.state:type_name -> seylo.agent.v1.DesiredState
+	11, // 14: seylo.agent.v1.SyncDesiredResponse.refused:type_name -> seylo.agent.v1.RefusedService
+	18, // 15: seylo.agent.v1.ApplyServiceRequest.service:type_name -> seylo.agent.v1.ServiceSpec
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_seylo_agent_v1_desired_proto_init() }
@@ -1419,6 +1433,7 @@ func file_seylo_agent_v1_desired_proto_init() {
 	if File_seylo_agent_v1_desired_proto != nil {
 		return
 	}
+	file_seylo_agent_v1_incident_proto_init()
 	file_seylo_agent_v1_routing_proto_init()
 	file_seylo_agent_v1_service_proto_init()
 	file_seylo_agent_v1_tailnet_proto_init()

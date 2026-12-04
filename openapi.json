@@ -2446,6 +2446,18 @@
                                 "type": "string"
                               },
                               {
+                                "const": "incident_opened",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_analyzed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_still_down",
+                                "type": "string"
+                              },
+                              {
                                 "const": "node_online",
                                 "type": "string"
                               },
@@ -2757,6 +2769,18 @@
                         "type": "string"
                       },
                       {
+                        "const": "incident_opened",
+                        "type": "string"
+                      },
+                      {
+                        "const": "incident_analyzed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "incident_still_down",
+                        "type": "string"
+                      },
+                      {
                         "const": "node_online",
                         "type": "string"
                       },
@@ -2920,6 +2944,18 @@
                             },
                             {
                               "const": "security_change",
+                              "type": "string"
+                            },
+                            {
+                              "const": "incident_opened",
+                              "type": "string"
+                            },
+                            {
+                              "const": "incident_analyzed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "incident_still_down",
                               "type": "string"
                             },
                             {
@@ -3148,6 +3184,18 @@
                                   },
                                   {
                                     "const": "security_change",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "incident_opened",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "incident_analyzed",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "incident_still_down",
                                     "type": "string"
                                   },
                                   {
@@ -7671,6 +7719,10 @@
                                     "type": "string"
                                   },
                                   {
+                                    "const": "incidents",
+                                    "type": "string"
+                                  },
+                                  {
                                     "const": "assistant",
                                     "type": "string"
                                   },
@@ -8693,6 +8745,10 @@
                                   },
                                   {
                                     "const": "activity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "incidents",
                                     "type": "string"
                                   },
                                   {
@@ -51757,6 +51813,2033 @@
         "x-mcp": false
       }
     },
+    "/api/v1/incidents.close": {
+      "post": {
+        "operationId": "incidents.close",
+        "summary": "Close an ongoing incident",
+        "description": "Marks an ongoing incident resolved without waiting for its nodes, for a node that is gone for good. Nothing is analyzed; a node that comes back later opens nothing.",
+        "tags": [
+          "incidents"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incidentId"
+                ],
+                "properties": {
+                  "incidentId": {
+                    "pattern": "^[a-z0-9]{16}$",
+                    "description": "Panel-issued id.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "mutation",
+        "x-permission": "nodes.manage",
+        "x-mcp": true
+      }
+    },
+    "/api/v1/incidents.get": {
+      "get": {
+        "operationId": "incidents.get",
+        "summary": "Get an incident",
+        "description": "Returns one incident: what the panel saw while the node was away (first looks), the checks it read from the node afterwards (evidence, redacted), the traffic around it and the analysis's verdict with what to do and a ticket draft for the provider.",
+        "tags": [
+          "incidents"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incidentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9]{16}$",
+              "description": "Panel-issued id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "status",
+                    "kind",
+                    "title",
+                    "nodes",
+                    "startedAt",
+                    "endedAt",
+                    "cause",
+                    "causeLabel",
+                    "confidence",
+                    "analysis",
+                    "detectedAt",
+                    "verdict",
+                    "analysisError",
+                    "analyzedAt",
+                    "model",
+                    "checksRun",
+                    "costUsd",
+                    "firstLooks",
+                    "evidence",
+                    "traffic",
+                    "log"
+                  ],
+                  "properties": {
+                    "id": {
+                      "pattern": "^[a-z0-9]{16}$",
+                      "description": "Panel-issued id.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "ongoing: a node is still away. analyzing: every node is back and the analysis runs. resolved: over, with or without an analysis.",
+                      "anyOf": [
+                        {
+                          "const": "ongoing",
+                          "type": "string"
+                        },
+                        {
+                          "const": "analyzing",
+                          "type": "string"
+                        },
+                        {
+                          "const": "resolved",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "description": "offline: the node stopped answering (no agent, no answer from outside). reboot: the node came back with a new boot time. agent_down: the agent was away while the machine still answered.",
+                      "anyOf": [
+                        {
+                          "const": "offline",
+                          "type": "string"
+                        },
+                        {
+                          "const": "reboot",
+                          "type": "string"
+                        },
+                        {
+                          "const": "agent_down",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "backAt",
+                          "rebooted"
+                        ],
+                        "properties": {
+                          "id": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "backAt": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rebooted": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "startedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "cause": {
+                      "anyOf": [
+                        {
+                          "description": "provider_network: the provider stopped carrying the node's traffic (a port, a switch, an uplink). provider_routing: the node's addresses lost their routes (BGP). power: the machine lost power or was reset from outside. server: the machine itself (kernel crash, hardware, out of memory, a full disk). agent: only the panel's agent stopped; the machine kept running. planned: a person or an update did it (a reboot, maintenance). unknown: the evidence does not say.",
+                          "anyOf": [
+                            {
+                              "const": "provider_network",
+                              "type": "string"
+                            },
+                            {
+                              "const": "provider_routing",
+                              "type": "string"
+                            },
+                            {
+                              "const": "power",
+                              "type": "string"
+                            },
+                            {
+                              "const": "server",
+                              "type": "string"
+                            },
+                            {
+                              "const": "agent",
+                              "type": "string"
+                            },
+                            {
+                              "const": "planned",
+                              "type": "string"
+                            },
+                            {
+                              "const": "unknown",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "causeLabel": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confidence": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "high",
+                              "type": "string"
+                            },
+                            {
+                              "const": "medium",
+                              "type": "string"
+                            },
+                            {
+                              "const": "low",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "analysis": {
+                      "description": "waiting: a node is still away. running: checks and the model are working. done: there is a verdict. failed: it stopped (analysisError says why). skipped: the AI is off, has no key or the budget is used up.",
+                      "anyOf": [
+                        {
+                          "const": "waiting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "running",
+                          "type": "string"
+                        },
+                        {
+                          "const": "done",
+                          "type": "string"
+                        },
+                        {
+                          "const": "failed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "skipped",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "detectedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "summary",
+                            "impact",
+                            "notRelated",
+                            "whatToDo",
+                            "ticket",
+                            "timeline"
+                          ],
+                          "properties": {
+                            "summary": {
+                              "description": "What happened, a short paragraph in plain words.",
+                              "type": "string"
+                            },
+                            "impact": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "notRelated": {
+                              "type": "array",
+                              "items": {
+                                "description": "What the evidence rules out",
+                                "type": "string"
+                              }
+                            },
+                            "whatToDo": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "title",
+                                  "detail"
+                                ],
+                                "properties": {
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "ticket": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "subject",
+                                    "body"
+                                  ],
+                                  "properties": {
+                                    "subject": {
+                                      "type": "string"
+                                    },
+                                    "body": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "timeline": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "at",
+                                  "text",
+                                  "tone",
+                                  "nodeId"
+                                ],
+                                "properties": {
+                                  "at": {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "tone": {
+                                    "anyOf": [
+                                      {
+                                        "const": "bad",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "good",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "info",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "nodeId": {
+                                    "anyOf": [
+                                      {
+                                        "pattern": "^[a-z0-9]{16}$",
+                                        "description": "Panel-issued id.",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "analysisError": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "analyzedAt": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "model": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checksRun": {
+                      "type": "integer"
+                    },
+                    "costUsd": {
+                      "type": "number"
+                    },
+                    "firstLooks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "at",
+                          "verdict",
+                          "panel",
+                          "peers",
+                          "routing"
+                        ],
+                        "properties": {
+                          "at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "verdict": {
+                            "type": "string"
+                          },
+                          "panel": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "nodeId",
+                                "address",
+                                "port",
+                                "result",
+                                "ms"
+                              ],
+                              "properties": {
+                                "nodeId": {
+                                  "pattern": "^[a-z0-9]{16}$",
+                                  "description": "Panel-issued id.",
+                                  "type": "string"
+                                },
+                                "address": {
+                                  "type": "string"
+                                },
+                                "port": {
+                                  "type": "integer"
+                                },
+                                "result": {
+                                  "description": "open, refused, timeout or error",
+                                  "type": "string"
+                                },
+                                "ms": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "peers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "fromNodeId",
+                                "fromNodeName",
+                                "targetNodeId",
+                                "address",
+                                "sameSubnet",
+                                "pingSent",
+                                "pingReceived",
+                                "rttMs",
+                                "neighborState",
+                                "tcp",
+                                "error"
+                              ],
+                              "properties": {
+                                "fromNodeId": {
+                                  "pattern": "^[a-z0-9]{16}$",
+                                  "description": "Panel-issued id.",
+                                  "type": "string"
+                                },
+                                "fromNodeName": {
+                                  "type": "string"
+                                },
+                                "targetNodeId": {
+                                  "pattern": "^[a-z0-9]{16}$",
+                                  "description": "Panel-issued id.",
+                                  "type": "string"
+                                },
+                                "address": {
+                                  "type": "string"
+                                },
+                                "sameSubnet": {
+                                  "type": "boolean"
+                                },
+                                "pingSent": {
+                                  "type": "integer"
+                                },
+                                "pingReceived": {
+                                  "type": "integer"
+                                },
+                                "rttMs": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "neighborState": {
+                                  "type": "string"
+                                },
+                                "tcp": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "port",
+                                      "result"
+                                    ],
+                                    "properties": {
+                                      "port": {
+                                        "type": "integer"
+                                      },
+                                      "result": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  }
+                                },
+                                "error": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "routing": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "nodeId",
+                                  "address",
+                                  "prefix",
+                                  "originAsns",
+                                  "seenBy",
+                                  "totalPeers"
+                                ],
+                                "properties": {
+                                  "nodeId": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "address": {
+                                    "type": "string"
+                                  },
+                                  "prefix": {
+                                    "type": "string"
+                                  },
+                                  "originAsns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "seenBy": {
+                                    "description": "RIS peers that see a route to the prefix",
+                                    "type": "integer"
+                                  },
+                                  "totalPeers": {
+                                    "type": "integer"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "nodeId",
+                          "check",
+                          "status",
+                          "finding",
+                          "output",
+                          "truncated",
+                          "since",
+                          "until",
+                          "ranAt"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "nodeId": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "check": {
+                            "anyOf": [
+                              {
+                                "const": "uptime",
+                                "type": "string"
+                              },
+                              {
+                                "const": "previous_boot",
+                                "type": "string"
+                              },
+                              {
+                                "const": "kernel_log",
+                                "type": "string"
+                              },
+                              {
+                                "const": "oom",
+                                "type": "string"
+                              },
+                              {
+                                "const": "link",
+                                "type": "string"
+                              },
+                              {
+                                "const": "nic_counters",
+                                "type": "string"
+                              },
+                              {
+                                "const": "traffic",
+                                "type": "string"
+                              },
+                              {
+                                "const": "recorder",
+                                "type": "string"
+                              },
+                              {
+                                "const": "services",
+                                "type": "string"
+                              },
+                              {
+                                "const": "logins",
+                                "type": "string"
+                              },
+                              {
+                                "const": "updates",
+                                "type": "string"
+                              },
+                              {
+                                "const": "bmc",
+                                "type": "string"
+                              },
+                              {
+                                "const": "crash_dumps",
+                                "type": "string"
+                              },
+                              {
+                                "const": "system_errors",
+                                "type": "string"
+                              },
+                              {
+                                "const": "agent_log",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "status": {
+                            "anyOf": [
+                              {
+                                "const": "ok",
+                                "type": "string"
+                              },
+                              {
+                                "const": "finding",
+                                "type": "string"
+                              },
+                              {
+                                "const": "unavailable",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "finding": {
+                            "type": "string"
+                          },
+                          "output": {
+                            "type": "string"
+                          },
+                          "truncated": {
+                            "type": "boolean"
+                          },
+                          "since": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "until": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "ranAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "traffic": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "nodeId",
+                          "minutes"
+                        ],
+                        "properties": {
+                          "nodeId": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "minutes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "t",
+                                "rxBps",
+                                "txBps",
+                                "gatewayLoss",
+                                "internetLoss",
+                                "carrierDown"
+                              ],
+                              "properties": {
+                                "t": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "rxBps": {
+                                  "type": "number"
+                                },
+                                "txBps": {
+                                  "type": "number"
+                                },
+                                "gatewayLoss": {
+                                  "type": "number"
+                                },
+                                "internetLoss": {
+                                  "type": "number"
+                                },
+                                "carrierDown": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "log": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "at",
+                          "text",
+                          "tone",
+                          "nodeId"
+                        ],
+                        "properties": {
+                          "at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "tone": {
+                            "anyOf": [
+                              {
+                                "const": "bad",
+                                "type": "string"
+                              },
+                              {
+                                "const": "good",
+                                "type": "string"
+                              },
+                              {
+                                "const": "info",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "nodeId": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[a-z0-9]{16}$",
+                                "description": "Panel-issued id.",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "query",
+        "x-permission": "nodes.view",
+        "x-mcp": true
+      }
+    },
+    "/api/v1/incidents.list": {
+      "get": {
+        "operationId": "incidents.list",
+        "summary": "List incidents",
+        "description": "Lists node incidents newest first: nodes that stopped answering, rebooted or lost their agent, with the cause the analysis found. Filter by status, node, cause or text; page with nextCursor. Also returns 30-day stats and the nodes being watched.",
+        "tags": [
+          "incidents"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "ongoing",
+                  "type": "string"
+                },
+                {
+                  "const": "resolved",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "nodeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "pattern": "^[a-z0-9]{16}$",
+              "description": "Panel-issued id.",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cause",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "provider_network: the provider stopped carrying the node's traffic (a port, a switch, an uplink). provider_routing: the node's addresses lost their routes (BGP). power: the machine lost power or was reset from outside. server: the machine itself (kernel crash, hardware, out of memory, a full disk). agent: only the panel's agent stopped; the machine kept running. planned: a person or an update did it (a reboot, maintenance). unknown: the evidence does not say.",
+              "anyOf": [
+                {
+                  "const": "provider_network",
+                  "type": "string"
+                },
+                {
+                  "const": "provider_routing",
+                  "type": "string"
+                },
+                {
+                  "const": "power",
+                  "type": "string"
+                },
+                {
+                  "const": "server",
+                  "type": "string"
+                },
+                {
+                  "const": "agent",
+                  "type": "string"
+                },
+                {
+                  "const": "planned",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "incidents",
+                    "nextCursor",
+                    "stats",
+                    "enabled",
+                    "watching"
+                  ],
+                  "properties": {
+                    "incidents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "status",
+                          "kind",
+                          "title",
+                          "nodes",
+                          "startedAt",
+                          "endedAt",
+                          "cause",
+                          "causeLabel",
+                          "confidence",
+                          "analysis"
+                        ],
+                        "properties": {
+                          "id": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "ongoing: a node is still away. analyzing: every node is back and the analysis runs. resolved: over, with or without an analysis.",
+                            "anyOf": [
+                              {
+                                "const": "ongoing",
+                                "type": "string"
+                              },
+                              {
+                                "const": "analyzing",
+                                "type": "string"
+                              },
+                              {
+                                "const": "resolved",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "kind": {
+                            "description": "offline: the node stopped answering (no agent, no answer from outside). reboot: the node came back with a new boot time. agent_down: the agent was away while the machine still answered.",
+                            "anyOf": [
+                              {
+                                "const": "offline",
+                                "type": "string"
+                              },
+                              {
+                                "const": "reboot",
+                                "type": "string"
+                              },
+                              {
+                                "const": "agent_down",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "nodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "name",
+                                "backAt",
+                                "rebooted"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "pattern": "^[a-z0-9]{16}$",
+                                  "description": "Panel-issued id.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "backAt": {
+                                  "anyOf": [
+                                    {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "rebooted": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          },
+                          "startedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "endedAt": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "cause": {
+                            "anyOf": [
+                              {
+                                "description": "provider_network: the provider stopped carrying the node's traffic (a port, a switch, an uplink). provider_routing: the node's addresses lost their routes (BGP). power: the machine lost power or was reset from outside. server: the machine itself (kernel crash, hardware, out of memory, a full disk). agent: only the panel's agent stopped; the machine kept running. planned: a person or an update did it (a reboot, maintenance). unknown: the evidence does not say.",
+                                "anyOf": [
+                                  {
+                                    "const": "provider_network",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "provider_routing",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "power",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "server",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "agent",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "planned",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unknown",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "causeLabel": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "confidence": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "const": "high",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "medium",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "low",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "analysis": {
+                            "description": "waiting: a node is still away. running: checks and the model are working. done: there is a verdict. failed: it stopped (analysisError says why). skipped: the AI is off, has no key or the budget is used up.",
+                            "anyOf": [
+                              {
+                                "const": "waiting",
+                                "type": "string"
+                              },
+                              {
+                                "const": "running",
+                                "type": "string"
+                              },
+                              {
+                                "const": "done",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "skipped",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "stats": {
+                      "type": "object",
+                      "required": [
+                        "last30Days",
+                        "today",
+                        "downtimeMs",
+                        "downtimeByNode",
+                        "byCause",
+                        "ongoing"
+                      ],
+                      "properties": {
+                        "last30Days": {
+                          "type": "integer"
+                        },
+                        "today": {
+                          "type": "integer"
+                        },
+                        "downtimeMs": {
+                          "type": "integer"
+                        },
+                        "downtimeByNode": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "nodeId",
+                              "name",
+                              "ms"
+                            ],
+                            "properties": {
+                              "nodeId": {
+                                "pattern": "^[a-z0-9]{16}$",
+                                "description": "Panel-issued id.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "ms": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "byCause": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "cause",
+                              "count"
+                            ],
+                            "properties": {
+                              "cause": {
+                                "description": "provider_network: the provider stopped carrying the node's traffic (a port, a switch, an uplink). provider_routing: the node's addresses lost their routes (BGP). power: the machine lost power or was reset from outside. server: the machine itself (kernel crash, hardware, out of memory, a full disk). agent: only the panel's agent stopped; the machine kept running. planned: a person or an update did it (a reboot, maintenance). unknown: the evidence does not say.",
+                                "anyOf": [
+                                  {
+                                    "const": "provider_network",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "provider_routing",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "power",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "server",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "agent",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "planned",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unknown",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "count": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "ongoing": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "watching": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "properties": {
+                          "id": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "query",
+        "x-permission": "nodes.view",
+        "x-mcp": true
+      }
+    },
+    "/api/v1/incidents.reanalyze": {
+      "post": {
+        "operationId": "incidents.reanalyze",
+        "summary": "Analyze an incident again",
+        "description": "Reads the checks from the incident's nodes again and asks the AI for a new verdict, replacing the old one. Only for incidents whose nodes are all back. Costs AI budget (Settings > AI) up to the per-incident limit.",
+        "tags": [
+          "incidents"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "incidentId"
+                ],
+                "properties": {
+                  "incidentId": {
+                    "pattern": "^[a-z0-9]{16}$",
+                    "description": "Panel-issued id.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "mutation",
+        "x-permission": "nodes.manage",
+        "x-mcp": true
+      }
+    },
+    "/api/v1/incidents.settings": {
+      "get": {
+        "operationId": "incidents.settings",
+        "summary": "Get the incident settings",
+        "description": "Returns whether incidents are on, which nodes are watched, how incidents are detected, analyzed and notified, and whether the AI can run.",
+        "tags": [
+          "incidents"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "nodeIds",
+                    "confirmFromNodeId",
+                    "openAfterSeconds",
+                    "onReboot",
+                    "onAgentDown",
+                    "recorderSamples",
+                    "recorderMinutes",
+                    "publicRouting",
+                    "askOtherNodes",
+                    "model",
+                    "maxUsdPerIncident",
+                    "hideIps",
+                    "notifyOpened",
+                    "notifyAnalyzed",
+                    "notifyStillDown",
+                    "nodes",
+                    "ai"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nodeIds": {
+                      "anyOf": [
+                        {
+                          "maxItems": 500,
+                          "uniqueItems": true,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confirmFromNodeId": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[a-z0-9]{16}$",
+                          "description": "Panel-issued id.",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "openAfterSeconds": {
+                      "minimum": 30,
+                      "maximum": 600,
+                      "type": "integer"
+                    },
+                    "onReboot": {
+                      "type": "boolean"
+                    },
+                    "onAgentDown": {
+                      "type": "boolean"
+                    },
+                    "recorderSamples": {
+                      "type": "boolean"
+                    },
+                    "recorderMinutes": {
+                      "type": "boolean"
+                    },
+                    "publicRouting": {
+                      "type": "boolean"
+                    },
+                    "askOtherNodes": {
+                      "type": "boolean"
+                    },
+                    "model": {
+                      "anyOf": [
+                        {
+                          "const": "opus",
+                          "type": "string"
+                        },
+                        {
+                          "const": "sonnet",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "maxUsdPerIncident": {
+                      "minimum": 0.1,
+                      "maximum": 20,
+                      "type": "number"
+                    },
+                    "hideIps": {
+                      "type": "boolean"
+                    },
+                    "notifyOpened": {
+                      "type": "boolean"
+                    },
+                    "notifyAnalyzed": {
+                      "type": "boolean"
+                    },
+                    "notifyStillDown": {
+                      "type": "boolean"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "isPanelNode",
+                          "online",
+                          "agentSupported"
+                        ],
+                        "properties": {
+                          "id": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "isPanelNode": {
+                            "type": "boolean"
+                          },
+                          "online": {
+                            "type": "boolean"
+                          },
+                          "agentSupported": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "ai": {
+                      "type": "object",
+                      "required": [
+                        "ready",
+                        "monthlyBudgetUsd",
+                        "usedThisMonthUsd"
+                      ],
+                      "properties": {
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "monthlyBudgetUsd": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "usedThisMonthUsd": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "query",
+        "x-permission": "settings.view",
+        "x-mcp": true
+      }
+    },
+    "/api/v1/incidents.status": {
+      "get": {
+        "operationId": "incidents.status",
+        "summary": "Incidents at a glance",
+        "description": "Whether incidents are on and how many are ongoing, for the sidebar. visible is false for people without nodes.view.",
+        "tags": [
+          "incidents"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "visible",
+                    "ongoing"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "ongoing": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "query",
+        "x-permission": "signed-in",
+        "x-mcp": false
+      }
+    },
+    "/api/v1/incidents.updateSettings": {
+      "post": {
+        "operationId": "incidents.updateSettings",
+        "summary": "Change the incident settings",
+        "description": "Turns incidents on or off and changes what is watched, detected, analyzed and notified. Fields left out keep their value. Turning the recorder on or off reaches the nodes with their next settings.",
+        "tags": [
+          "incidents"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "nodeIds": {
+                    "anyOf": [
+                      {
+                        "maxItems": 500,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[a-z0-9]{16}$",
+                          "description": "Panel-issued id.",
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "confirmFromNodeId": {
+                    "anyOf": [
+                      {
+                        "pattern": "^[a-z0-9]{16}$",
+                        "description": "Panel-issued id.",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "openAfterSeconds": {
+                    "minimum": 30,
+                    "maximum": 600,
+                    "type": "integer"
+                  },
+                  "onReboot": {
+                    "type": "boolean"
+                  },
+                  "onAgentDown": {
+                    "type": "boolean"
+                  },
+                  "recorderSamples": {
+                    "type": "boolean"
+                  },
+                  "recorderMinutes": {
+                    "type": "boolean"
+                  },
+                  "publicRouting": {
+                    "type": "boolean"
+                  },
+                  "askOtherNodes": {
+                    "type": "boolean"
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "const": "opus",
+                        "type": "string"
+                      },
+                      {
+                        "const": "sonnet",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "maxUsdPerIncident": {
+                    "minimum": 0.1,
+                    "maximum": 20,
+                    "type": "number"
+                  },
+                  "hideIps": {
+                    "type": "boolean"
+                  },
+                  "notifyOpened": {
+                    "type": "boolean"
+                  },
+                  "notifyAnalyzed": {
+                    "type": "boolean"
+                  },
+                  "notifyStillDown": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "nodeIds",
+                    "confirmFromNodeId",
+                    "openAfterSeconds",
+                    "onReboot",
+                    "onAgentDown",
+                    "recorderSamples",
+                    "recorderMinutes",
+                    "publicRouting",
+                    "askOtherNodes",
+                    "model",
+                    "maxUsdPerIncident",
+                    "hideIps",
+                    "notifyOpened",
+                    "notifyAnalyzed",
+                    "notifyStillDown",
+                    "nodes",
+                    "ai"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nodeIds": {
+                      "anyOf": [
+                        {
+                          "maxItems": 500,
+                          "uniqueItems": true,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confirmFromNodeId": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[a-z0-9]{16}$",
+                          "description": "Panel-issued id.",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "openAfterSeconds": {
+                      "minimum": 30,
+                      "maximum": 600,
+                      "type": "integer"
+                    },
+                    "onReboot": {
+                      "type": "boolean"
+                    },
+                    "onAgentDown": {
+                      "type": "boolean"
+                    },
+                    "recorderSamples": {
+                      "type": "boolean"
+                    },
+                    "recorderMinutes": {
+                      "type": "boolean"
+                    },
+                    "publicRouting": {
+                      "type": "boolean"
+                    },
+                    "askOtherNodes": {
+                      "type": "boolean"
+                    },
+                    "model": {
+                      "anyOf": [
+                        {
+                          "const": "opus",
+                          "type": "string"
+                        },
+                        {
+                          "const": "sonnet",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "maxUsdPerIncident": {
+                      "minimum": 0.1,
+                      "maximum": 20,
+                      "type": "number"
+                    },
+                    "hideIps": {
+                      "type": "boolean"
+                    },
+                    "notifyOpened": {
+                      "type": "boolean"
+                    },
+                    "notifyAnalyzed": {
+                      "type": "boolean"
+                    },
+                    "notifyStillDown": {
+                      "type": "boolean"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "isPanelNode",
+                          "online",
+                          "agentSupported"
+                        ],
+                        "properties": {
+                          "id": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "isPanelNode": {
+                            "type": "boolean"
+                          },
+                          "online": {
+                            "type": "boolean"
+                          },
+                          "agentSupported": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "ai": {
+                      "type": "object",
+                      "required": [
+                        "ready",
+                        "monthlyBudgetUsd",
+                        "usedThisMonthUsd"
+                      ],
+                      "properties": {
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "monthlyBudgetUsd": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "usedThisMonthUsd": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "mutation",
+        "x-permission": "settings.manage",
+        "x-mcp": true
+      }
+    },
     "/api/v1/invites.accept": {
       "post": {
         "operationId": "invites.accept",
@@ -61849,7 +63932,7 @@
                   ],
                   "properties": {
                     "rules": {
-                      "maxItems": 19,
+                      "maxItems": 22,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -61935,6 +64018,18 @@
                               },
                               {
                                 "const": "security_change",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_opened",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_analyzed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_still_down",
                                 "type": "string"
                               }
                             ]
@@ -62072,7 +64167,7 @@
                       "type": "boolean"
                     },
                     "rules": {
-                      "maxItems": 19,
+                      "maxItems": 22,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -62158,6 +64253,18 @@
                               },
                               {
                                 "const": "security_change",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_opened",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_analyzed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_still_down",
                                 "type": "string"
                               }
                             ]
@@ -62178,7 +64285,7 @@
                       }
                     },
                     "defaults": {
-                      "maxItems": 19,
+                      "maxItems": 22,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -62264,6 +64371,18 @@
                               },
                               {
                                 "const": "security_change",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_opened",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_analyzed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_still_down",
                                 "type": "string"
                               }
                             ]
@@ -63211,7 +65330,7 @@
                 ],
                 "properties": {
                   "rules": {
-                    "maxItems": 19,
+                    "maxItems": 22,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -63298,6 +65417,18 @@
                             {
                               "const": "security_change",
                               "type": "string"
+                            },
+                            {
+                              "const": "incident_opened",
+                              "type": "string"
+                            },
+                            {
+                              "const": "incident_analyzed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "incident_still_down",
+                              "type": "string"
                             }
                           ]
                         },
@@ -63333,7 +65464,7 @@
                   ],
                   "properties": {
                     "rules": {
-                      "maxItems": 19,
+                      "maxItems": 22,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -63419,6 +65550,18 @@
                               },
                               {
                                 "const": "security_change",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_opened",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_analyzed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_still_down",
                                 "type": "string"
                               }
                             ]
@@ -63489,7 +65632,7 @@
                     "type": "boolean"
                   },
                   "rules": {
-                    "maxItems": 19,
+                    "maxItems": 22,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -63576,6 +65719,18 @@
                             {
                               "const": "security_change",
                               "type": "string"
+                            },
+                            {
+                              "const": "incident_opened",
+                              "type": "string"
+                            },
+                            {
+                              "const": "incident_analyzed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "incident_still_down",
+                              "type": "string"
                             }
                           ]
                         },
@@ -63616,7 +65771,7 @@
                       "type": "boolean"
                     },
                     "rules": {
-                      "maxItems": 19,
+                      "maxItems": 22,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -63702,6 +65857,18 @@
                               },
                               {
                                 "const": "security_change",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_opened",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_analyzed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_still_down",
                                 "type": "string"
                               }
                             ]
@@ -63722,7 +65889,7 @@
                       }
                     },
                     "defaults": {
-                      "maxItems": 19,
+                      "maxItems": 22,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -63808,6 +65975,18 @@
                               },
                               {
                                 "const": "security_change",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_opened",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_analyzed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "incident_still_down",
                                 "type": "string"
                               }
                             ]
@@ -67534,6 +69713,18 @@
                           {
                             "const": "security_change",
                             "type": "string"
+                          },
+                          {
+                            "const": "incident_opened",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_analyzed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_still_down",
+                            "type": "string"
                           }
                         ]
                       }
@@ -67616,6 +69807,18 @@
                           },
                           {
                             "const": "security_change",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_opened",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_analyzed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_still_down",
                             "type": "string"
                           }
                         ]
@@ -67808,6 +70011,18 @@
                         {
                           "const": "security_change",
                           "type": "string"
+                        },
+                        {
+                          "const": "incident_opened",
+                          "type": "string"
+                        },
+                        {
+                          "const": "incident_analyzed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "incident_still_down",
+                          "type": "string"
                         }
                       ]
                     }
@@ -67906,6 +70121,18 @@
                           },
                           {
                             "const": "security_change",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_opened",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_analyzed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "incident_still_down",
                             "type": "string"
                           }
                         ]

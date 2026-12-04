@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { auth } from "@seylo/ops";
-import { canHide, inSidebar, mainNav, showApprovals, showAssistant } from "./nav-items";
+import { canHide, inSidebar, mainNav, showApprovals, showAssistant, showIncidents } from "./nav-items";
 
 // Only MCP tools and the AI assistant ask for approvals, so Approvals stays
 // out of the navigation until one of them is on (owner request), unless
@@ -33,6 +33,7 @@ describe("inSidebar", () => {
       "nodes",
       "templates",
       "activity",
+      "incidents",
       "assistant",
       "approvals",
       "settings",
@@ -43,6 +44,7 @@ describe("inSidebar", () => {
     expect(ids(inSidebar(mainNav, new Set(["templates", "activity"]), 0))).toEqual([
       "dashboard",
       "nodes",
+      "incidents",
       "assistant",
       "approvals",
       "settings",
@@ -53,6 +55,7 @@ describe("inSidebar", () => {
       "nodes",
       "templates",
       "activity",
+      "incidents",
       "assistant",
       "approvals",
       "settings",
@@ -68,6 +71,7 @@ describe("inSidebar", () => {
       "dashboard",
       "nodes",
       "activity",
+      "incidents",
       "assistant",
       "approvals",
       "settings",
@@ -81,6 +85,7 @@ describe("inSidebar", () => {
       "nodes",
       "templates",
       "activity",
+      "incidents",
       "assistant",
       "settings",
     ]);
@@ -88,6 +93,7 @@ describe("inSidebar", () => {
       "dashboard",
       "nodes",
       "activity",
+      "incidents",
       "assistant",
       "settings",
     ]);
@@ -110,5 +116,25 @@ describe("showAssistant", () => {
     expect(showAssistant({ available: true, chatPage: false })).toBe(false);
     expect(showAssistant({ available: false, chatPage: true })).toBe(false);
     expect(showAssistant(undefined)).toBe(false);
+  });
+});
+
+// Incidents are in the navigation only while they are on (Settings >
+// Incidents) and the viewer may see them (owner request), plus while one is
+// still ongoing or the page is open, so nothing goes out of sight.
+describe("showIncidents", () => {
+  const on = { enabled: true, visible: true, ongoing: 0 };
+  test("shown while on and visible", () => {
+    expect(showIncidents(on, false)).toBe(true);
+  });
+  test("hidden while off, for viewers who may not see them, or before the status answers", () => {
+    expect(showIncidents({ ...on, enabled: false }, false)).toBe(false);
+    expect(showIncidents({ ...on, visible: false }, false)).toBe(false);
+    expect(showIncidents({ ...on, visible: false }, true)).toBe(false);
+    expect(showIncidents(undefined, true)).toBe(false);
+  });
+  test("off, but one still ongoing or the page open: shown", () => {
+    expect(showIncidents({ ...on, enabled: false, ongoing: 1 }, false)).toBe(true);
+    expect(showIncidents({ ...on, enabled: false }, true)).toBe(true);
   });
 });

@@ -144,12 +144,16 @@ export function toConversation(db: PanelDb, row: ConversationRow): Static<typeof
   };
 }
 
-export function recordUsage(db: PanelDb, entry: { userId: string | null; conversationId: string; tier: Tier; usage: TokenUsage }): number {
+export function recordUsage(
+  db: PanelDb,
+  entry: { userId: string | null; conversationId: string | null; tier: Tier; usage: TokenUsage; source?: "assistant" | "incidents" },
+): number {
   const cost = costMicroUsd(entry.tier, entry.usage);
   db.insert(aiUsage)
     .values({
       userId: entry.userId,
       conversationId: entry.conversationId,
+      source: entry.source ?? "assistant",
       model: entry.tier,
       modelId: modelIds[entry.tier],
       inputTokens: entry.usage.inputTokens,

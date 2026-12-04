@@ -181,6 +181,9 @@ export const fixtures: Record<string, unknown> = {
       { event: "disk_low", enabled: true, channelIds: ["chan000000000001"] },
       { event: "node_offline", enabled: true, channelIds: ["chan000000000004"] },
       { event: "uptime_down", enabled: true, channelIds: ["chan000000000002"] },
+      // The channel service.ts lists (its notifications.channels answers first).
+      { event: "incident_opened", enabled: true, channelIds: ["h000000000000001"] },
+      { event: "incident_analyzed", enabled: true, channelIds: ["h000000000000001"] },
     ],
   },
   "backups.listDestinations": {

@@ -102,6 +102,8 @@ packages use. "Built" means implemented and tested.
 | `dnscache` | The node's DNS cache for containers (since 0.2.17, see "Node DNS cache"): a forwarding cache on one link-local address (`Server`, golang.org/x/net/dns/dnsmessage), the dummy interface through `ip` (`Link`), its upstreams and the containers' fallbacks (`Sources`), the gate, states and status (`Manager`) | Built (unit and fuzz tests; VM tests on Docker 29.5) |
 | `geoip` | The visitor country header (since 0.2.24, see "Visitor country header"): a country database in memory (`DB`, github.com/oschwald/maxminddb-golang/v2), which address a forwardAuth request is about (`ClientIP`: X-Real-Ip, CF-Connecting-IP from Cloudflare's addresses), the lookup server `seylo geoip serve` runs (`Server`, `Listener` with systemd's socket), the monthly download (`Fetcher`: DB-IP, else MaxMind GeoLite2 with an account), the socket and service units (`Units`), and `geoiptest`, which writes small databases for tests | Built (unit tests; real Traefik, real systemd and the real DB-IP download in the test VM) |
 | `cloudflare` | Cloudflare's proxy networks (`Ranges`, `Contains`), for proxy's DNS check and geoip's CF-Connecting-IP | Built |
+| `netwatch` | The connectivity recorder for incidents (since 0.2.27, `NodeSettings.connectivity`): a sample every 10 s (main interface from /proc/net/route, carrier, operstate and six counters from sysfs, the default gateway, one ICMP echo to the gateway and one to 1.1.1.1, the panel connection) in day files under `<datadir>/netwatch` (`Recorder`), folded per minute (`Minute`), read back by window (`Samples`, `Minutes`); `ICMPPinger` (raw socket, else unprivileged datagram socket), `DefaultRoute` | Built (unit tests with a fake /proc and /sys, clock and pinger; the real pinger against 127.0.0.1) |
+| `incidentcheck` | IncidentCheck and ProbeHost (since 0.2.27, see "Incidents, agent side"): a fixed menu of 15 read-only checks (`Checker.Check`), each a fixed argv (`Runner`, `ExecRunner`: no shell, 20 s) or fixed files, redacted and capped at 64 KiB; a probe of another machine (`Checker.Probe`) | Built (unit tests with a fake runner, root, recorder and journal) |
 
 Naming note: the node health check package is `nodecheck` (not `doctor`)
 because `health` is the per-service probe package.
@@ -1404,10 +1406,11 @@ local API, join and resume. The areas:
 | observe | `wire_observe.go` | `logs`, `metrics`, `console` (with `console/dockerapi`), `shell`, `fs` |
 | jobs | `wire_jobs.go` | `cron`, `backup`, `tunnel`, `cleanup`, `dbtools`, `box`, `jobrun` |
 | node | `wire_node.go` (and `host_shell.go`) | `update`, `nodecheck`, `troubleshoot`, `cli`, `panelapi`, `systemd`, `version`, `hostshell` |
+| incident | `wire_incident.go` | `netwatch`, `incidentcheck` (since 0.2.27; no provide step, no `Deps` fields) |
 
 - Each area has one file, `wire_<area>.go`, with two functions.
   `agent.Wire` runs every `provide<Area>(d *Deps) error` in the order
-  runtime, dnscache, observe, network, build, jobs, node, tailnet (phase 1: build components,
+  runtime, dnscache, observe, network, build, jobs, node, tailnet, incident (phase 1: build components,
   set the area's `Deps` fields; read only the core block and fields of the
   areas before it), then every `wire<Area>(reg *Registry, d *Deps) error`
   in the same order (phase 2: every provided field is set; register
@@ -3663,6 +3666,247 @@ never type the ids by hand.
   automatic update waits (FAILED_PRECONDITION with details `backoff`; on a
   catch-up step also `retry` held or waiting, see Updates).
 
+#### Incidents (0.2.27)
+
+`modules/incidents/`, contracts `packages/ops/src/ops/incidents.ts`, proto
+`incident.proto`. Off until an owner or admin turns it on (Settings >
+Incidents, setting key `incidents`, `defaultIncidentSettings`). Nothing
+runs on a timer while every node answers.
+
+- Detection (`detect.ts`), on `agents.onConnection`. A watched node
+  (`settings.nodeIds` null = every node) that goes away: its `awaySince`
+  is kept in setting `incidentNodeMemory`, and job `incidents.detect`
+  (dedupe `incident-detect:<node>`) runs `openAfterSeconds` (60) later.
+  Back by then: nothing. A panel cut off itself (no other node's agent
+  connected, the panel's node not counted since its agent connects
+  locally, and no TCP answer from 1.1.1.1, 8.8.8.8 or 9.9.9.9 on 443,
+  `panelReachesOut`) opens nothing and tries again every minute (dedupe
+  `incident-detect:<node>:cut-off:<n>`, up to a day); an incident opened
+  after that logs "Opened late". Otherwise a first look (below), then an
+  incident of kind `agent_down` when the panel itself reaches one of the
+  machine's ports (`onlyAgentAway`; `onAgentDown` off: none), else
+  `offline` (other nodes reaching it but not the panel is the network
+  between them, not the agent). An offline node that
+  goes away within 5 min of an ongoing incident joins it
+  (`groupCandidate`) instead of opening another. Alert `incident_opened`
+  (key `incident:<id>:opened:<node>`, link `/incidents/<id>`), then
+  `incidents.recheck` every 15 min while any node is away (dedupe
+  `incident-recheck:<id>:<round>`): a new first look and, with
+  `notifyStillDown`, alert `incident_still_down` (key
+  `incident:<id>:still:<n>`). Every node removed: the incident closes.
+- Back: the node's `facts.boot_time` against the one remembered (120 s
+  jitter) says whether it rebooted. When the last node of an incident is
+  back it goes `analyzing` and `incidents.analyze` runs 45 s later (dedupe
+  `incident-analyze:<id>`, lane slow, one attempt). A node that rebooted
+  with no incident open (shorter than the grace) gets a `reboot` incident
+  with `onReboot`, unless the audit log has `nodes.reboot`,
+  `nodes.updateDocker`, `updates.updateNode` or `updates.updatePanel`
+  for it in the last 15 min (planned).
+- Panel start (`resumeAfterStart`): nodes remembered away get a detect job
+  2 min out, ongoing incidents a recheck, incidents left `analyzing` their
+  analysis.
+- First look (`probe.ts`), never throws: the panel connects to TCP 22 and
+  443 of the node's first IP literal (`probeAddress`: owner-set address,
+  public v4, public v6, private v4); up to 3 online peers with
+  `node.probe-host.v1` (the confirmer first, then the same /24 or /48)
+  run `ProbeHost` (ping, ARP or NDP state, TCP); RIPEstat routing-status
+  for a public address (`publicRouting`, `sourceapp=seylo-incidents`,
+  10 s, never for an address `uptime/targets.ts blockedReason` refuses).
+  `lookVerdict` reads it in order: under half the RIS peers see the
+  prefix (routing), the machine answers (agent), same-subnet peers get no
+  ARP answer (machine, link or port), routes normal, nothing answers. An
+  incident keeps its first look and the newest 47.
+- Analysis (`analyze.ts`, `evidence.ts`): evidence rows are cleared and
+  the baseline checks run on each node through `IncidentCheck`
+  (`baselineChecks`: uptime, recorder, traffic, link, kernel_log,
+  system_errors; rebooted adds previous_boot, crash_dumps, bmc; offline
+  without a reboot adds nic_counters; agent_down adds agent_log, oom,
+  services), window from an hour before the start to the end, at most 7
+  days. The agent never masks addresses here, so the owner sees full
+  output. AI off, no key or the month's budget spent: `analysis`
+  `skipped`, evidence kept. Otherwise a tool loop on the sealed
+  Anthropic key (`modelIds[settings.model]`, Opus by default, adaptive
+  thinking, effort high, prompt cache): tools `run_check` (one of the 15
+  checks on a node of the incident, cached per check and window) and
+  `submit_verdict` (TypeBox `VerdictInput`, additionalProperties false; a
+  bad one is answered as an error and retried), at most 12 calls. Usage
+  goes to `ai_usage` with `source: "incidents"` (no user, no
+  conversation; `ai.usage` shows it as "Incident analysis"). From 80% of
+  `maxUsdPerIncident` (or the last call) only `submit_verdict` is
+  offered; at the cap the run fails. With `hideIps` public addresses read
+  `ip-N` in what the model sees (`maskIps`: never private, link-local,
+  times or MACs) and are put back in the verdict. The verdict sets title,
+  cause, label, confidence, each evidence row's finding, start and end
+  (corrected only within 2 h), and raises `incident_analyzed`.
+- Ops: `incidents.list` (filters, cursor `<ms>:<id>`, 30-day stats:
+  downtime is the union of offline and reboot intervals, agent_down not
+  counted), `get`, `status` (signed in; `visible` = `nodes.view`, the
+  sidebar's item and badge), `reanalyze` (CONFLICT while ongoing, running
+  or a node is offline), `close` (an ongoing one, analysis skipped),
+  `settings` / `updateSettings` (settings.view / settings.manage; changing
+  `enabled`, `nodeIds` or the recorder marks every node's desired state
+  dirty). Every change publishes an invalidate of `incidents.list`,
+  `incidents.get` and `incidents.status` on `panel`.
+- The connectivity recorder follows `NodeSettings.connectivity`, set by
+  the module's desired-state contributor on watched nodes only (unset =
+  off).
+- Tables `incidents`, `incident_nodes` (no FK to nodes: a removed node
+  keeps its name), `incident_evidence`. `incidents.prune` (daily 03:17
+  UTC): evidence after 90 days, incidents after a year.
+
+#### Incidents, agent side (0.2.27)
+
+The agent side (`NodeSettings.connectivity`, IncidentCheck,
+ProbeHost, since 0.2.27; `go/internal/netwatch`, `go/internal/incidentcheck`,
+`wire_incident.go`, proto `incident.proto`). Why: when a watched node goes
+away, the panel needs what the node saw while it was cut off (the network,
+the power, the agent) and a few fixed facts from it after it is back, to
+tell a provider network cut from a routing problem, a power cut or the
+server itself. The AI analysis never gets a shell: only this menu, with
+validated arguments, every text output redacted.
+
+- The recorder (`netwatch.Recorder`, component `netwatch`). Every 10 s
+  (`SampleInterval`) a sample: the main interface (the IPv4 default route
+  with the lowest metric in /proc/net/route, else the last one seen; names
+  must match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`), its `carrier` (a read
+  error, as while the link is admin down, is "down") and `operstate`, and
+  `rx_bytes`, `tx_bytes`, `rx_packets`, `tx_packets`, `rx_errors`,
+  `rx_dropped` from `/sys/class/net/<if>/statistics` (missing when any
+  cannot be read); the default gateway; one ICMP echo to the gateway and one
+  to 1.1.1.1 at the same time, 1 s each; whether the agent is connected to
+  the panel right then. Probe states: `ok` (with the round trip), `lost`
+  (no reply in time, a send error such as "network is unreachable", or no
+  default route at all for the gateway, with `why`), `unavailable` (no ICMP
+  socket, or a default route without a gateway; neither sent nor lost).
+  The pinger (`netwatch.ICMPPinger`) opens a socket per echo: raw
+  `ip4:icmp`/`ip6:ipv6-icmp` (the agent runs as root), else unprivileged
+  `udp4`/`udp6` (needs `net.ipv4.ping_group_range`; a refused raw socket is
+  remembered), and matches the reply by source, sequence and a random
+  payload (and the id on raw sockets).
+- Files: `<datadir>/netwatch/` (0700), `samples-YYYY-MM-DD.jsonl` and
+  `minutes-YYYY-MM-DD.jsonl` (0600) by UTC day, one JSON object per line,
+  fsynced after every append (and the folder after a new file), so a power
+  cut keeps everything up to the last sample. A torn last line is skipped
+  when read, and gets its newline before the next append so the next
+  record is not glued to it. Sample keys: `t`, `mark`, `if`, `carrier`
+  (`up`/`down`/empty), `oper`, `c` {`rxb`,`txb`,`rxp`,`txp`,`rxe`,`rxd`},
+  `gw`, `gwp` and `netp` {`s`, `rtt` ns, `why`}, `panel`. Marks are records
+  with `t` and `mark` only: `start` (recording began: agent start or the
+  setting turned samples on), `stop` (the agent stopped cleanly: a service
+  stop, an update, a clean shutdown), `off` (the setting turned samples
+  off). Minute keys: `t` (the minute), `if`, `n` (samples, 6 for a full
+  minute), the six counters as deltas, `sent`, `gwlost`, `netlost`,
+  `carrierdown`, `panel`.
+- A minute row: counter deltas between consecutive samples of the same
+  interface at most 30 s apart (`netwatch.Gap`; none across a gap, an
+  interface change or a sample without counters); a counter that went down
+  (a reset or a wrap) counts its new value, never negative; `sent` counts
+  samples whose 1.1.1.1 probe went out, `gwlost` and `netlost` the lost ones;
+  `carrierdown` if any sample had no carrier; `panel` is the minute's last
+  sample. A minute is written when the next minute's first sample comes,
+  when minutes are turned off and when the agent stops; a power cut loses
+  the minute in progress (its samples stay in the samples file). An agent
+  restart inside a minute writes it twice; `Minutes` adds the parts up.
+- Retention: a day file goes once its UTC day is more than 3 (samples) or
+  14 (minutes) days before today, so at least 72 h of samples and 14 days of
+  minutes are there. Pruning runs when the component starts and once per
+  UTC day, whatever the setting, so files of a recorder turned off age out.
+- Settings: `ConnectivityRecorder.samples` turns the samples file on,
+  `.minutes` the minutes file; either one on means sampling (minutes need
+  the samples in memory); both off or unset (older panels, unwatched nodes)
+  stops probing and closes the files, which stay until they age out.
+  Followed at runtime through the desired-state feed: turning a part on
+  samples at once, turning samples off writes an `off` mark.
+- IncidentCheck (`incidentcheck.Checker.Check`). Window: `until` defaults
+  to now, `since` to an hour before `until`; `until` before `since`, a
+  window over 7 days or an invalid timestamp is INVALID_ARGUMENT, and so is
+  UNSPECIFIED or an unknown check. Checks that read the present ignore the
+  window (it is still validated). Commands: a fixed argv through
+  `exec.CommandContext` (never a shell), environment `PATH`, `LANG=C`,
+  `LC_ALL=C`, `TZ=UTC`, `SYSTEMD_COLORS=0` only (none of the agent's own
+  variables), 20 s each (`CommandTimeout`; a check runs at most two
+  commands), output through a pipe the runner owns (a child that keeps it
+  open does not hold the check up). Every line is at most 4 KiB (" [line
+  cut]"). Journal windows go as `--since "YYYY-MM-DD HH:MM:SS UTC"` and
+  `--until` rounded up to the second; journal output is `-o
+  short-iso-precise` in UTC. The text is redacted with
+  `troubleshoot.Redact` (secrets and emails always, public addresses when
+  `redact_ips`), made valid UTF-8, then capped at 64 KiB: a check's
+  summary lines (the head) always stay, the oldest body lines go, a line
+  "[output cut: the oldest lines were left out to stay within 64 KiB]"
+  says so, and `truncated` is set. A missing tool, a missing device or no
+  data for the window answers `unavailable` with one sentence why.
+- The checks:
+
+  | Check | What it reads |
+  |---|---|
+  | UPTIME | Boot time (`/proc/stat` btime), uptime (`/proc/uptime`), `journalctl --list-boots --no-pager` (the newest 10 lines), `last -x -F reboot shutdown` (the first 20 lines) when `last` is installed |
+  | PREVIOUS_BOOT | `journalctl -b -1 -n 80 --no-pager -o short-iso-precise`, first line "Clean shutdown: yes" or "Clean shutdown: no (the previous boot's journal ends without shutdown messages)" from the last 15 lines (systemd-shutdown, "Reached target ... Power-Off/Reboot/Halt/Shutdown", "Shutting down", "Journal stopped"). No previous boot: unavailable, saying the journal is kept in memory only (no `/var/log/journal`) or started at this boot |
+  | KERNEL_LOG | `journalctl _TRANSPORT=kernel --since --until -n 400`. Not `-k`: it implies `-b`, the current boot only, and an incident's kernel lines are often in the boot before |
+  | OOM | The same kernel journal in the window, streamed, lines matching `(?i)out of memory\|oom-kill\|oom_reaper\|killed process` (the newest 200), with counts; "No out-of-memory kills in the window." when none |
+  | LINK | sysfs `operstate`, `carrier`, `speed`, `duplex`, `carrier_changes`, `carrier_up_count`, `carrier_down_count` of the main interface; `ip -s -s link show dev <if>`; `ethtool <if>` when installed |
+  | NIC_COUNTERS | Every file in `/sys/class/net/<if>/statistics` as "name value" |
+  | TRAFFIC | The recorder's minutes in the window (from `since` rounded down to the minute) as a table, runs of minutes in the same state (loss, carrier, panel, no rx, interface) folded into one row with per-minute averages and totals, missing minutes as a note line; also `minutes` (oldest first, at most 10080). Unavailable without minutes, saying whether the per-minute history is off |
+  | RECORDER | The recorder's samples and marks in the window, runs of the same state (gateway, internet, carrier, panel, interface) folded into one line ("10:50:10-10:59:30 (57 samples) gateway lost, internet lost, carrier up, panel disconnected"; the run's average rtt when ok), marks as lines, and every pause over 30 s as "no samples for 7m 20s (...)": after a `stop` mark "the agent had stopped cleanly before it", after `off` "the recorder's samples were off", else "the agent was not running or the machine was off; no clean stop was recorded before it, as after a power cut, a crash or a hang". Unavailable without samples, saying whether samples are off |
+  | SERVICES | `journalctl -u docker -u containerd -u wings --since --until -n 300` |
+  | LOGINS | `journalctl _COMM=sshd _COMM=sshd-session --since --until`, streamed: only accepted logins and opened sessions (`^<time> <host> sshd[-session][pid]: Accepted <method> for <user> from <addr> port <n>` and `pam_unix(sshd:session): session opened for user`, never a line matching the failed patterns; the newest 100), and "N failed login attempts in the window." counting lines with `Failed password`, `Invalid user` or `authentication failure`. Failed lines never go out: their user names are whatever the client sent (a prompt-injection path into the analysis) |
+  | UPDATES | `/var/log/apt/history.log.1` and `history.log` entries whose `Start-Date` (local time, `time.Local`) is in the window; `/var/log/unattended-upgrades/unattended-upgrades.log` lines in the window (lines without a time follow the line before); `journalctl -u apt-daily-upgrade -u unattended-upgrades --since --until -n 100`. Each log is read from its newest 8 MiB. Unavailable without any apt log (not Debian or Ubuntu) |
+  | BMC | `ipmitool sel elist`, the newest 40 lines; unavailable without ipmitool or an IPMI device (`/dev/ipmi0`, `/dev/ipmi/0`, `/dev/ipmidev/0`) |
+  | CRASH_DUMPS | Files in `/var/crash`, `/sys/fs/pstore`, `/var/lib/systemd/pstore` two levels deep (path, size, modified; newest first, at most 100), `kdump-config status` when installed; unavailable when none of them exists |
+  | SYSTEM_ERRORS | `journalctl -p err --since --until`, streamed, sshd's lines left out and counted (user names from clients again), the newest 300 |
+  | AGENT_LOG | The agent's own journal (`systemd.AgentUnit`) through `systemd.Units.Journal` with `Since`, `Until` and `Tail: 400`, as "time level message" |
+
+- ProbeHost (`incidentcheck.Checker.Probe`). `address` must be an IP
+  literal (`net/netip`; IPv4-mapped IPv6 is unmapped): host names, zones,
+  unspecified, multicast, 255.255.255.255 and loopback are
+  INVALID_ARGUMENT. `ping_count` 0 is 3, above 5 INVALID_ARGUMENT; at most
+  4 `tcp_ports`, each 1 to 65535. The pings go one after another (1 s each,
+  200 ms apart, the recorder's pinger), the TCP connects at the same time
+  (3 s each, closed at once; `open`, `refused`, `timeout`, or `error` with
+  the system's reason such as "no route to host"); `ping_rtt` is the
+  average of the answered ones, `ping_error` says why ICMP could not run.
+  `same_subnet`: the address is in one of this node's interface subnets
+  (not loopback, not host routes). Then, only on a shared subnet, `ip neigh
+  show to <addr>` gives `neighbor_state` (REACHABLE, STALE, DELAY, PROBE,
+  FAILED, INCOMPLETE, NOARP, PERMANENT; empty without an entry). The whole
+  call ends within 15 s.
+- Text attackers choose: journal lines of apps, Docker and the agent can
+  still carry text from outside (host names in requests, container output
+  that reaches journald). The panel should hand every output to the
+  analysis as data, never as instructions.
+- Other Go changes it needed: `systemd.JournalOptions.Until` (`--until
+  @<unix>` rounded up; with `Until` set, `Tail` applies to the range;
+  AgentLogs never sets it, so it reads as before), and
+  `troubleshoot.Redact` with `IPs` now keeps clock times (`10:50:00`, which
+  the IPv6 rule matched; `journalctl --list-boots`, `last -F` and the
+  recorder's lines are full of them). Troubleshoot reports with
+  `RedactIPs` keep their times too.
+- Tests: `netwatch` (minute folding with a counter reset, gaps, interface
+  changes and missing counters; merging a minute written twice; day files
+  by UTC day with modes 0600/0700; pruning; reading across days with a
+  torn line and the append after it; the default route and sysfs from a
+  fake root; the recorder with a fake clock, root and pinger: marks,
+  settings followed, no route, no ICMP socket; the real loop; the real
+  pinger against 127.0.0.1, skipped without an ICMP socket),
+  `incidentcheck` (window rules, every enum value has a check, LOGINS
+  filtering against injected user names, PREVIOUS_BOOT clean, cut,
+  volatile and first boot, the 64 KiB cap keeping the head and the newest
+  lines, line cuts, OOM, unavailable without tools, SYSTEM_ERRORS without
+  sshd and redacted, journal argv, AGENT_LOG, UPDATES in a local zone,
+  UPTIME, LINK, NIC_COUNTERS, CRASH_DUMPS, the real ExecRunner's
+  environment and a child that keeps the output open, sample folding with
+  gaps and marks, the TRAFFIC table and `minutes`, ProbeHost validation and
+  results, `ip neigh` parsing), `agent` (`TestIncidentWiring`: both
+  capabilities, the component, the setting followed, INVALID_ARGUMENT
+  through the wire; `TestPanelConnected`), `systemd` (`TestJournalRange`),
+  `troubleshoot` (clock times kept).
+- Not built or not checked yet: no run on a real Linux node or the test VM
+  (raw ICMP as root, `ip`, `ethtool`, `ipmitool`, `kdump-config` and the
+  journal formats are tested with fakes only); the main interface and
+  gateway are IPv4 only (/proc/net/route); dnf and yum history (Rocky) are
+  not read by UPDATES; the recorder keeps no partial minute across a power
+  cut.
+
 ### Not built yet
 
 Every item is a clear error or a placeholder, never a silent no-op. Go
@@ -3790,6 +4034,8 @@ or the method descriptor's options (TS). Current names:
 | `node.prune.v1`, `node.update.v1`, `node.healthcheck.v1`, `node.troubleshoot.v1`, `node.reboot.v1`, `node.docker-update.v1` | Prune, UpdateAgent, RunHealthCheck, Troubleshoot, Reboot, UpdateDocker |
 | `node.host-shell.v1` | HostShell |
 | `node.agent-logs.v1` | AgentLogs |
+| `node.incident-checks.v1` (0.2.27) | IncidentCheck; also says the agent follows `NodeSettings.connectivity` (the connectivity recorder) |
+| `node.probe-host.v1` (0.2.27) | ProbeHost |
 | `node.dns-cache.v1` (0.2.17) | GetDnsCacheStatus; also says the agent follows `NodeSettings.dns_cache`. The panel turns the cache on only for agents that advertised it (now or at their last connect: `nodes.setDnsCache` CONFLICT `agentTooOld` otherwise) |
 | `routing.certificate-retry.v1` | RetryCertificate |
 | `panel.report.v1` | ReportCrash, ReportEvent |
@@ -4874,7 +5120,7 @@ unless noted.
 | People and access: setup link, email and password, GitHub device flow, sessions, TOTP and recovery codes, passkeys, API keys; users, invites and grants; avatars; the audit log; the op pipeline, permission checks and the op framework | `auth`, `avatars`, `setup`, `users`, `invites`, `grants`, `apiKeys`, `audit` | `src/auth/`, `src/security/`, `src/ops/`, `scripts/create-owner.ts`, `scripts/setup-link.ts` | `identity.ts`, `audit.ts` |
 | Services and deploys: projects, services (all kinds, compose stacks split into members), deploys, builds, releases and rollback, PR previews, push-to-deploy webhooks and deploy triggers, watch paths, the per-panel GitHub App, GitLab/Gitea/Bitbucket connections, git and registry credentials, templates (QuickJS runner) and the template catalog, Docker Hub as a template source | `projects`, `services`, `compose`, `deployments`, `builds`, `previews`, `webhooks`, `github`, `gitProviders`, `git`, `registries`, `templates`, `dockerHub` | `src/template-runner/`, `templates/` (repository root) | `projects.ts`, `deploys.ts`, `git.ts`, `templates.ts` |
 | Networking, env and data: domains, DNS checks and the Cloudflare DNS link, middlewares, first-run IP:port access and redirect-then-close, the env editor backend and `${{svc.VAR}}` references, databases (engines, credentials, web UIs, exposure with TLS), backups and restores, dev access (timed expose, Cloudflare tunnels), Boxes, maintenance pages, signing edge tickets (with the key from `security/edge-ticket-key.ts`) | `domains`, `env`, `databases`, `backups`, `exposures`, `tunnels`, `boxes`, `maintenance` | `packages/env-analyzer/` | `env.ts`, `networking.ts`, `backups.ts` |
-| System and automation: notification channels, alert rules and delivery, uptime checks, the job runner and recurring schedules, cron jobs (panel side), approvals, the MCP server and its OAuth, the AI assistant (routing, budget, usage), settings (branding, white label, themes, custom CSS, telemetry), and the panel core around them | `system`, `settings`, `notifications`, `alerts`, `uptime`, `cron`, `approvals`, `mcp`, `ai`, `telemetry` | `src/{jobs,live,http}/`, `src/{main,panel,deps,config,settings,logger,ids}.ts`, `src/modules/module.ts`, `src/db/client.ts`, `packages/ops/src/generators/{mcp,ai-tools}.ts` | `automation.ts`, `ops.ts`, `mcp.ts`, `settings.ts`, `columns.ts` |
+| System and automation: notification channels, alert rules and delivery, uptime checks, the job runner and recurring schedules, cron jobs (panel side), approvals, the MCP server and its OAuth, the AI assistant (routing, budget, usage), incidents (detection, first looks, AI analysis), settings (branding, white label, themes, custom CSS, telemetry), and the panel core around them | `system`, `settings`, `notifications`, `alerts`, `uptime`, `cron`, `approvals`, `mcp`, `ai`, `incidents`, `telemetry` | `src/{jobs,live,http}/`, `src/{main,panel,deps,config,settings,logger,ids}.ts`, `src/modules/module.ts`, `src/db/client.ts`, `packages/ops/src/generators/{mcp,ai-tools}.ts` | `automation.ts`, `ops.ts`, `mcp.ts`, `settings.ts`, `columns.ts` |
 
 ### Services and deploys
 

@@ -173,6 +173,8 @@ export const aiUsage = sqliteTable(
     cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
     /** Cost in millionths of a US dollar at the prices of the day. */
     costMicroUsd: integer("cost_micro_usd").notNull(),
+    /** What spent it: the assistant's chats, or incident analyses (modules/incidents, since 0.2.27; no person, no conversation). */
+    source: text("source").$type<"assistant" | "incidents">().notNull().default("assistant"),
     createdAt: createdAt(),
   },
   (t) => [index("ai_usage_created_idx").on(t.createdAt)],

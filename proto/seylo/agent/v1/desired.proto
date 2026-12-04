@@ -3,6 +3,7 @@ syntax = "proto3";
 package seylo.agent.v1;
 
 import "google/protobuf/duration.proto";
+import "seylo/agent/v1/incident.proto";
 import "seylo/agent/v1/routing.proto";
 import "seylo/agent/v1/service.proto";
 import "seylo/agent/v1/tailnet.proto";
@@ -70,6 +71,10 @@ message NodeSettings {
   // The visitor's country as a request header for the apps on this node.
   // Unset (older panels) means off. Added in 0.2.24.
   CountryHeader country_header = 14;
+  // The connectivity recorder for incidents (incident.proto). Unset (older
+  // panels, nodes nobody watches) means off: the agent stops recording and
+  // keeps the files it has until they age out. Added in 0.2.27.
+  ConnectivityRecorder connectivity = 15;
 }
 
 // CountryHeader is the visitor country request header (X-Seylo-Country,

@@ -5,9 +5,9 @@
 // only, lib/use-sidebar-items.ts) and whether the sidebar ends with the
 // folded "Hidden (N)" group of hidden projects (on by default,
 // lib/use-hidden-projects.ts). Each switch saves at once and the sidebar
-// follows.
+// follows. Approvals and Incidents say when they show at all.
 
-import { auth, system } from "@seylo/ops";
+import { auth, incidents, system } from "@seylo/ops";
 import { useOp } from "@seylo/ops/react";
 import { SectionCard } from "@seylo/ui/components/section-card";
 import { Switch } from "@seylo/ui/components/switch";
@@ -34,6 +34,9 @@ function PreferencesPage() {
   const features = useOp(system.features, {});
   // Approvals is in the navigation only once MCP or the assistant is on (nav-items.ts showApprovals): its hint says so.
   const approvalsIdle = features.data !== undefined && !features.data.mcp.enabled && !features.data.ai.enabled;
+  // Incidents are in the navigation only while they are on (nav-items.ts showIncidents): its hint says so while they are off.
+  const incidentStatus = useOp(incidents.status, {}, { retry: false });
+  const incidentsIdle = incidentStatus.data?.visible === true && !incidentStatus.data.enabled;
   return (
     <SettingsPage title={t("settingsPreferences.title")} subtitle={t("settingsPreferences.subtitle")}>
       <SectionCard title={t("settingsPreferences.sidebar.title")} description={t("settingsPreferences.sidebar.description")}>
@@ -63,7 +66,9 @@ function PreferencesPage() {
                   description={
                     item.id === "approvals"
                       ? t(approvalsIdle ? "settingsPreferences.sidebar.approvalsHintIdle" : "settingsPreferences.sidebar.approvalsHint")
-                      : undefined
+                      : item.id === "incidents" && incidentsIdle
+                        ? t("settingsPreferences.sidebar.incidentsHintIdle")
+                        : undefined
                   }
                   control={
                     <Switch

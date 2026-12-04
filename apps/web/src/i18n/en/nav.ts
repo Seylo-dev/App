@@ -6,6 +6,7 @@ export default {
   nodes: "Nodes",
   templates: "Templates",
   activity: "Activity",
+  incidents: "Incidents",
   assistant: "Assistant",
   approvals: "Approvals",
   settings: "Settings",

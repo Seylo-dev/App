@@ -3,8 +3,8 @@
 // Order: per-test overrides, then the panel world (fixtures.ts), picking a
 // repository (repos.ts: GitHub App and GitLab repositories, branches,
 // creating and connecting an app), the service screens (service.ts), the
-// settings screens (settings.ts), git credentials (git.ts) and Docker Hub
-// (dockerhub.ts). Ops
+// settings screens (settings.ts), incidents (incidents.ts), git credentials
+// (git.ts) and Docker Hub (dockerhub.ts). Ops
 // without demo data go to the real panel the run started (signed in).
 // Sockets: the live socket accepts every subscription and streams a few
 // deployment log lines and the assistant's replies (assistant.ts, whose
@@ -18,6 +18,7 @@ import { followAssistantTopic, resetAssistantDemo } from "./assistant";
 import { handlers as dockerHubHandlers } from "./dockerhub";
 import * as world from "./fixtures";
 import { handlers as gitHandlers, resetGitDemo } from "./git";
+import { handlers as incidentHandlers, resetIncidentsDemo } from "./incidents";
 import { moveCheck, moveStatus } from "./panel-move";
 import { DemoRefusal } from "./refusal";
 import { handlers as repoHandlers } from "./repos";
@@ -302,6 +303,7 @@ function resetDemoState() {
   liveOpened = 0;
   resetGitDemo();
   resetAssistantDemo();
+  resetIncidentsDemo();
 }
 
 const settingsHandlers: Record<string, Handler> = Object.fromEntries(
@@ -396,6 +398,7 @@ export async function installDemo(page: Page, options: DemoOptions = {}): Promis
     repoHandlers as Record<string, Handler>,
     serviceHandlers as Record<string, Handler>,
     settingsHandlers,
+    incidentHandlers as Record<string, Handler>,
     gitHandlers as Record<string, Handler>,
     dockerHubHandlers as Record<string, Handler>,
   ];

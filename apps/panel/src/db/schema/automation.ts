@@ -1,10 +1,10 @@
 // Cron jobs of services, notification channels, alert rules, the alert
-// feed and mutes, and uptime checks. Cron jobs fire on the nodes
+// feed and mutes, uptime checks and node incidents. Cron jobs fire on the nodes
 // (ServiceSpec.cron_jobs); the panel keeps their definitions and the
 // history of runs. Event and channel names come from the op contracts.
 
-import type { alerts as alertOps, notifications as notificationOps } from "@seylo/ops";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type { alerts as alertOps, incidents as incidentOps, notifications as notificationOps } from "@seylo/ops";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { createdAt, id, json, sealed, timestamp, updatedAt } from "./columns";
 import { users } from "./identity";
 import { nodes } from "./infra";
@@ -213,4 +213,94 @@ export const uptimeChecks = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("uptime_checks_service_idx").on(t.serviceId)],
+);
+
+export type IncidentStatus = "ongoing" | "analyzing" | "resolved";
+export type IncidentKind = "offline" | "reboot" | "agent_down";
+export type IncidentAnalysis = "waiting" | "running" | "done" | "failed" | "skipped";
+export type IncidentVerdict = incidentOps.Incident["verdict"] & {};
+export type IncidentFirstLook = incidentOps.FirstLook;
+export type IncidentTimelineEntry = incidentOps.Incident["log"][number];
+export type IncidentTraffic = incidentOps.Incident["traffic"][number];
+
+/**
+ * Node incidents (modules/incidents, since 0.2.27): one row per outage,
+ * which may cover several nodes that went away together (incident_nodes).
+ * Times are when it really happened as far as the panel knows; the
+ * analysis may move them to what the node's recorder saw.
+ */
+export const incidents = sqliteTable(
+  "incidents",
+  {
+    id: id(),
+    status: text("status").$type<IncidentStatus>().notNull(),
+    kind: text("kind").$type<IncidentKind>().notNull(),
+    title: text("title").notNull(),
+    startedAt: timestamp("started_at").notNull(),
+    detectedAt: timestamp("detected_at").notNull(),
+    endedAt: timestamp("ended_at"),
+    cause: text("cause").$type<incidentOps.IncidentCause>(),
+    causeLabel: text("cause_label"),
+    confidence: text("confidence").$type<"high" | "medium" | "low">(),
+    analysis: text("analysis").$type<IncidentAnalysis>().notNull().default("waiting"),
+    analysisError: text("analysis_error"),
+    analyzedAt: timestamp("analyzed_at"),
+    /** Model tier of the last analysis ("opus", "sonnet"). */
+    model: text("model"),
+    checksRun: integer("checks_run").notNull().default(0),
+    /** Every analysis of the incident together, in millionths of a dollar. */
+    costMicroUsd: integer("cost_micro_usd").notNull().default(0),
+    verdict: json<IncidentVerdict>("verdict"),
+    firstLooks: json<IncidentFirstLook[]>("first_looks").notNull().default([]),
+    traffic: json<IncidentTraffic[]>("traffic").notNull().default([]),
+    log: json<IncidentTimelineEntry[]>("log").notNull().default([]),
+    /** Still-down reminders sent so far. */
+    reminders: integer("reminders").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("incidents_started_idx").on(t.startedAt), index("incidents_status_idx").on(t.status)],
+);
+
+/**
+ * The nodes of an incident. No foreign key to nodes: an incident outlives
+ * a removed node and keeps the name it had.
+ */
+export const incidentNodes = sqliteTable(
+  "incident_nodes",
+  {
+    incidentId: text("incident_id")
+      .notNull()
+      .references(() => incidents.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    nodeName: text("node_name").notNull(),
+    /** When the panel last heard from the node before it went away. */
+    lastSeenAt: timestamp("last_seen_at").notNull(),
+    backAt: timestamp("back_at"),
+    rebooted: integer("rebooted", { mode: "boolean" }).notNull().default(false),
+    /** The address the panel and the other nodes probed. */
+    address: text("address"),
+  },
+  (t) => [primaryKey({ columns: [t.incidentId, t.nodeId] }), index("incident_nodes_node_idx").on(t.nodeId)],
+);
+
+/** The checks read from an incident's nodes for its last analysis (redacted by the agent). */
+export const incidentEvidence = sqliteTable(
+  "incident_evidence",
+  {
+    id: id(),
+    incidentId: text("incident_id")
+      .notNull()
+      .references(() => incidents.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    check: text("check").$type<incidentOps.IncidentCheckName>().notNull(),
+    status: text("status").$type<"ok" | "finding" | "unavailable" | "failed">().notNull(),
+    finding: text("finding").notNull().default(""),
+    output: text("output").notNull().default(""),
+    truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
+    since: timestamp("since"),
+    until: timestamp("until"),
+    ranAt: timestamp("ran_at").notNull(),
+  },
+  (t) => [index("incident_evidence_incident_idx").on(t.incidentId)],
 );

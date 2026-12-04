@@ -29,6 +29,7 @@ var owners = []owner{
 	{"jobs", provideJobs, wireJobs},
 	{"node", provideNode, wireNode},
 	{"tailnet", provideTailnet, wireTailnet},
+	{"incident", func(*Deps) error { return nil }, wireIncident},
 }
 
 // Wire runs every owner's provide, then every owner's wire, and returns

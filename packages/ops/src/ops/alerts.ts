@@ -31,6 +31,10 @@ export const alertRuleEvents = [
   "update_failed",
   "approval_requested",
   "security_change",
+  // Incidents (0.2.27): opened with the first look, the analysis's verdict, a reminder while a node stays away.
+  "incident_opened",
+  "incident_analyzed",
+  "incident_still_down",
 ] as const;
 
 /** Events that only appear in the feed, as the good news after a problem. */

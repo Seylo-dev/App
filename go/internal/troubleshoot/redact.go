@@ -71,6 +71,9 @@ var (
 	emailRule       = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
 	ipv4Rule        = regexp.MustCompile(`\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b`)
 	ipv6Rule        = regexp.MustCompile(`\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b`)
+	// clockTime is a time of day the IPv6 rule also matches ("10:50:00" in
+	// `journalctl --list-boots` or `last -F`): never an address.
+	clockTime = regexp.MustCompile(`^(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d$`)
 )
 
 // Redact removes secrets from text line by line. PEM private keys are cut
@@ -121,7 +124,7 @@ func redactLine(line string, opts RedactOptions) string {
 			return Marker
 		})
 		line = ipv6Rule.ReplaceAllStringFunc(line, func(ip string) string {
-			if strings.HasPrefix(strings.ToLower(ip), "fe80:") || strings.HasPrefix(strings.ToLower(ip), "fd") {
+			if strings.HasPrefix(strings.ToLower(ip), "fe80:") || strings.HasPrefix(strings.ToLower(ip), "fd") || clockTime.MatchString(ip) {
 				return ip
 			}
 			return Marker

@@ -59,7 +59,9 @@ describe("hidden sidebar items", () => {
   test("every item but Settings can be hidden; unknown names and settings drop out without an error", async () => {
     const { cookie } = await createUser(panel, "owner");
     const all = await hideItems(cookie, [...auth.sidebarItems]);
-    expect(all.body.preferences).toEqual({ hiddenSidebarItems: ["dashboard", "nodes", "templates", "activity", "assistant", "approvals"] });
+    expect(all.body.preferences).toEqual({
+      hiddenSidebarItems: ["dashboard", "nodes", "templates", "activity", "incidents", "assistant", "approvals"],
+    });
 
     // An item another web app knows, and Settings, which must stay to bring the others back.
     const mixed = await hideItems(cookie, ["backups", "templates", "settings", "Templates", "nodes"]);

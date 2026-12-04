@@ -11,6 +11,7 @@ import "seylo/agent/v1/desired.proto";
 import "seylo/agent/v1/dns_cache.proto";
 import "seylo/agent/v1/exec.proto";
 import "seylo/agent/v1/fs.proto";
+import "seylo/agent/v1/incident.proto";
 import "seylo/agent/v1/logs.proto";
 import "seylo/agent/v1/metrics.proto";
 import "seylo/agent/v1/node_ops.proto";
@@ -171,6 +172,14 @@ service AgentService {
   // The agent's own log (its systemd journal), redacted like troubleshoot.
   rpc AgentLogs(AgentLogsRequest) returns (AgentLogsResponse) {
     option (capability) = "node.agent-logs.v1";
+  }
+  // Incidents (0.2.27, incident.proto): one read-only check from a fixed
+  // menu, and a probe of another machine from this node.
+  rpc IncidentCheck(IncidentCheckRequest) returns (IncidentCheckResponse) {
+    option (capability) = "node.incident-checks.v1";
+  }
+  rpc ProbeHost(ProbeHostRequest) returns (ProbeHostResponse) {
+    option (capability) = "node.probe-host.v1";
   }
 
   // One file from a git repository (compose files from any git host).

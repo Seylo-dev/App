@@ -4,6 +4,7 @@ import type { auth } from "@seylo/ops";
 import {
   IconActivity,
   IconAdjustmentsHorizontal,
+  IconAlertTriangle,
   IconHome,
   IconLayoutGrid,
   IconServer2,
@@ -17,6 +18,7 @@ export const mainNav = [
   { id: "nodes", to: "/nodes", label: "nav.nodes", icon: IconServer2, exact: false },
   { id: "templates", to: "/templates", label: "nav.templates", icon: IconLayoutGrid, exact: false },
   { id: "activity", to: "/activity", label: "nav.activity", icon: IconActivity, exact: false },
+  { id: "incidents", to: "/incidents", label: "nav.incidents", icon: IconAlertTriangle, exact: false },
   { id: "assistant", to: "/assistant", label: "nav.assistant", icon: IconSparkles, exact: false },
   { id: "approvals", to: "/approvals", label: "nav.approvals", icon: IconShieldCheck, exact: false },
   { id: "settings", to: "/settings", label: "nav.settings", icon: IconAdjustmentsHorizontal, exact: false },
@@ -63,4 +65,16 @@ export function inSidebar<I extends { id: string }>(items: readonly I[], hidden:
  */
 export function showAssistant(me: { available: boolean; chatPage: boolean } | undefined): boolean {
   return me?.available === true && me.chatPage;
+}
+
+/**
+ * Whether Incidents belongs in the navigation: they are on (Settings >
+ * Incidents) and the viewer may see them (incidents.status visible, which
+ * needs nodes.view). An incident still ongoing after they were turned off,
+ * or the page itself open, keeps it there too. While the status has not
+ * answered it stays out, so it never flashes in and out.
+ */
+export function showIncidents(status: { enabled: boolean; visible: boolean; ongoing: number } | undefined, onIncidents: boolean): boolean {
+  if (status?.visible !== true) return false;
+  return status.enabled || status.ongoing > 0 || onIncidents;
 }

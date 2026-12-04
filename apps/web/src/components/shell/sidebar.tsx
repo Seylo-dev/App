@@ -111,13 +111,14 @@ export function Sidebar() {
 }
 
 /**
- * The main navigation links with the node count and the approvals waiting
- * for the viewer. Approvals shows only while MCP or the assistant can ask
- * for one, or one waits; items the person turned off stay out
+ * The main navigation links with the node count, the approvals waiting
+ * for the viewer and the incidents still ongoing. Approvals shows only
+ * while MCP or the assistant can ask for one, or one waits; Incidents only
+ * while they are on; items the person turned off stay out
  * (use-main-nav.ts useSidebarNav).
  */
 export function MainNavLinks({ nodeCount }: { nodeCount: number | undefined }) {
-  const { items, all, pendingCount } = useSidebarNav();
+  const { items, all, pendingCount, ongoingIncidents } = useSidebarNav();
   return (
     <div className="flex flex-col gap-0.5">
       {/* Until the person's preferences answer, a placeholder per item, so an item they turned off never shows for a moment. */}
@@ -149,6 +150,11 @@ export function MainNavLinks({ nodeCount }: { nodeCount: number | undefined }) {
               {item.id === "approvals" && pendingCount > 0 && (
                 <span className="ml-auto rounded-chip bg-chip-amber-bg px-[7px] py-px text-[11.5px] font-medium text-chip-amber-fg">
                   {pendingCount}
+                </span>
+              )}
+              {item.id === "incidents" && ongoingIncidents > 0 && (
+                <span className="ml-auto rounded-chip bg-chip-red-bg px-[7px] py-px text-[11.5px] font-medium text-chip-red-fg">
+                  {t("incidents.ongoingBadge", { count: ongoingIncidents })}
                 </span>
               )}
             </>

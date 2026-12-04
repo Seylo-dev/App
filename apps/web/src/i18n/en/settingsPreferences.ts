@@ -10,6 +10,7 @@ export default {
     showItem: "Show {name} in the sidebar",
     approvalsHint: "When off, it still shows while a request waits for you.",
     approvalsHintIdle: "Shows once MCP or the assistant is on. When off, it still shows while a request waits for you.",
+    incidentsHintIdle: "Shows once incidents are on in Settings > Incidents.",
     showHidden: "Show hidden projects in the sidebar",
     showHiddenHint:
       "When off, hidden projects still show on the home page under Show hidden, in search, at their links, and in the sidebar while you are in one.",

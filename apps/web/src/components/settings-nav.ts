@@ -19,6 +19,7 @@ export const settingsNav = [
   { to: "/settings/cloudflare", label: "settings.sections.cloudflare" },
   { to: "/settings/tailscale", label: "settingsTailscale.nav" },
   { to: "/settings/notifications", label: "settings.sections.notifications" },
+  { to: "/settings/incidents", label: "settingsIncidents.nav" },
   { to: "/settings/backups", label: "settings.sections.backups" },
   { to: "/settings/cleanup", label: "settings.sections.cleanup" },
   { to: "/settings/maintenance", label: "settings.sections.maintenance" },

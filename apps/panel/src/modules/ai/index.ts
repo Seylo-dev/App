@@ -175,13 +175,18 @@ const usage = implement(ai.usage, (input, ctx) => {
     .all()
     .map((row) => ({ day: row.day, costUsd: Number(row.cost ?? 0) / 1_000_000 }));
   const byUser = ctx.db
-    .select({ userId: aiUsage.userId, name: users.name, email: users.email, cost: sum(aiUsage.costMicroUsd) })
+    .select({ userId: aiUsage.userId, source: aiUsage.source, name: users.name, email: users.email, cost: sum(aiUsage.costMicroUsd) })
     .from(aiUsage)
     .leftJoin(users, eq(users.id, aiUsage.userId))
     .where(inMonth)
-    .groupBy(aiUsage.userId)
+    .groupBy(aiUsage.userId, aiUsage.source)
     .all()
-    .map((row) => ({ userId: row.userId, name: row.name || row.email || "Removed person", costUsd: Number(row.cost ?? 0) / 1_000_000 }))
+    .map((row) => ({
+      userId: row.userId,
+      // Incident analyses run for nobody in particular (modules/incidents).
+      name: row.source === "incidents" ? "Incident analysis" : row.name || row.email || "Removed person",
+      costUsd: Number(row.cost ?? 0) / 1_000_000,
+    }))
     .sort((a, b) => b.costUsd - a.costUsd);
 
   const spentUsd = monthSpendUsd(ctx.db, month);

@@ -99,5 +99,8 @@ export default {
     update_failed: { name: "Update failed", hint: "The panel or a node could not update" },
     approval_requested: { name: "Approval requested", hint: "An AI tool asks to change something" },
     security_change: { name: "Security change", hint: "A sign-in method, API key or CLI login was added, or a host shell opened" },
+    incident_opened: { name: "Incident opened", hint: "A watched node is away, with what the panel sees from outside" },
+    incident_analyzed: { name: "Incident analyzed", hint: "The cause, how sure it is and what to do" },
+    incident_still_down: { name: "Incident still ongoing", hint: "Every 15 minutes while a node stays away" },
   },
 } as const;

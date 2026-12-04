@@ -25,6 +25,8 @@ import { Route as AppSettingsRouteImport } from "./routes/_app/settings"
 import { Route as AppTemplatesRouteImport } from "./routes/_app/templates"
 import { Route as CliApproveRouteImport } from "./routes/cli.approve"
 import { Route as DevKitRouteImport } from "./routes/dev.kit"
+import { Route as AppIncidentsIndexRouteImport } from "./routes/_app/incidents/index"
+import { Route as AppIncidentsIncidentIdRouteImport } from "./routes/_app/incidents/$incidentId"
 import { Route as AppSettingsIndexRouteImport } from "./routes/_app/settings/index"
 import { Route as AppSettingsAiRouteImport } from "./routes/_app/settings/ai"
 import { Route as AppSettingsApiKeysRouteImport } from "./routes/_app/settings/api-keys"
@@ -35,6 +37,7 @@ import { Route as AppSettingsCloudflareRouteImport } from "./routes/_app/setting
 import { Route as AppSettingsGeneralRouteImport } from "./routes/_app/settings/general"
 import { Route as AppSettingsGitProvidersRouteImport } from "./routes/_app/settings/git-providers"
 import { Route as AppSettingsGithubRouteImport } from "./routes/_app/settings/github"
+import { Route as AppSettingsIncidentsRouteImport } from "./routes/_app/settings/incidents"
 import { Route as AppSettingsMaintenanceRouteImport } from "./routes/_app/settings/maintenance"
 import { Route as AppSettingsNotificationsRouteImport } from "./routes/_app/settings/notifications"
 import { Route as AppSettingsPeopleRouteImport } from "./routes/_app/settings/people"
@@ -146,6 +149,16 @@ const DevKitRoute = DevKitRouteImport.update({
   path: "/dev/kit",
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppIncidentsIndexRoute = AppIncidentsIndexRouteImport.update({
+  id: "/incidents/",
+  path: "/incidents/",
+  getParentRoute: () => AppRoute,
+} as any)
+const AppIncidentsIncidentIdRoute = AppIncidentsIncidentIdRouteImport.update({
+  id: "/incidents/$incidentId",
+  path: "/incidents/$incidentId",
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   id: "/",
   path: "/",
@@ -194,6 +207,11 @@ const AppSettingsGitProvidersRoute = AppSettingsGitProvidersRouteImport.update({
 const AppSettingsGithubRoute = AppSettingsGithubRouteImport.update({
   id: "/github",
   path: "/github",
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsIncidentsRoute = AppSettingsIncidentsRouteImport.update({
+  id: "/incidents",
+  path: "/incidents",
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsMaintenanceRoute = AppSettingsMaintenanceRouteImport.update({
@@ -388,6 +406,7 @@ export interface FileRoutesByFullPath {
   "/templates": typeof AppTemplatesRoute
   "/cli/approve": typeof CliApproveRoute
   "/dev/kit": typeof DevKitRoute
+  "/incidents/$incidentId": typeof AppIncidentsIncidentIdRoute
   "/settings/ai": typeof AppSettingsAiRoute
   "/settings/api-keys": typeof AppSettingsApiKeysRoute
   "/settings/appearance": typeof AppSettingsAppearanceRoute
@@ -397,6 +416,7 @@ export interface FileRoutesByFullPath {
   "/settings/general": typeof AppSettingsGeneralRoute
   "/settings/git-providers": typeof AppSettingsGitProvidersRoute
   "/settings/github": typeof AppSettingsGithubRoute
+  "/settings/incidents": typeof AppSettingsIncidentsRoute
   "/settings/maintenance": typeof AppSettingsMaintenanceRoute
   "/settings/notifications": typeof AppSettingsNotificationsRoute
   "/settings/people": typeof AppSettingsPeopleRoute
@@ -407,6 +427,7 @@ export interface FileRoutesByFullPath {
   "/settings/tailscale": typeof AppSettingsTailscaleRoute
   "/settings/telemetry": typeof AppSettingsTelemetryRoute
   "/settings/updates": typeof AppSettingsUpdatesRoute
+  "/incidents/": typeof AppIncidentsIndexRoute
   "/settings/": typeof AppSettingsIndexRoute
   "/p/$projectId/": typeof AppPProjectIdIndexRoute
   "/p/$projectId/s/$serviceId": typeof AppPProjectIdSServiceIdRouteWithChildren
@@ -445,6 +466,7 @@ export interface FileRoutesByTo {
   "/cli/approve": typeof CliApproveRoute
   "/dev/kit": typeof DevKitRoute
   "/": typeof AppIndexRoute
+  "/incidents/$incidentId": typeof AppIncidentsIncidentIdRoute
   "/settings/ai": typeof AppSettingsAiRoute
   "/settings/api-keys": typeof AppSettingsApiKeysRoute
   "/settings/appearance": typeof AppSettingsAppearanceRoute
@@ -454,6 +476,7 @@ export interface FileRoutesByTo {
   "/settings/general": typeof AppSettingsGeneralRoute
   "/settings/git-providers": typeof AppSettingsGitProvidersRoute
   "/settings/github": typeof AppSettingsGithubRoute
+  "/settings/incidents": typeof AppSettingsIncidentsRoute
   "/settings/maintenance": typeof AppSettingsMaintenanceRoute
   "/settings/notifications": typeof AppSettingsNotificationsRoute
   "/settings/people": typeof AppSettingsPeopleRoute
@@ -464,6 +487,7 @@ export interface FileRoutesByTo {
   "/settings/tailscale": typeof AppSettingsTailscaleRoute
   "/settings/telemetry": typeof AppSettingsTelemetryRoute
   "/settings/updates": typeof AppSettingsUpdatesRoute
+  "/incidents": typeof AppIncidentsIndexRoute
   "/settings": typeof AppSettingsIndexRoute
   "/p/$projectId": typeof AppPProjectIdIndexRoute
   "/p/$projectId/s/$serviceId/advanced": typeof AppPProjectIdSServiceIdAdvancedRoute
@@ -504,6 +528,7 @@ export interface FileRoutesById {
   "/cli/approve": typeof CliApproveRoute
   "/dev/kit": typeof DevKitRoute
   "/_app/": typeof AppIndexRoute
+  "/_app/incidents/$incidentId": typeof AppIncidentsIncidentIdRoute
   "/_app/settings/ai": typeof AppSettingsAiRoute
   "/_app/settings/api-keys": typeof AppSettingsApiKeysRoute
   "/_app/settings/appearance": typeof AppSettingsAppearanceRoute
@@ -513,6 +538,7 @@ export interface FileRoutesById {
   "/_app/settings/general": typeof AppSettingsGeneralRoute
   "/_app/settings/git-providers": typeof AppSettingsGitProvidersRoute
   "/_app/settings/github": typeof AppSettingsGithubRoute
+  "/_app/settings/incidents": typeof AppSettingsIncidentsRoute
   "/_app/settings/maintenance": typeof AppSettingsMaintenanceRoute
   "/_app/settings/notifications": typeof AppSettingsNotificationsRoute
   "/_app/settings/people": typeof AppSettingsPeopleRoute
@@ -523,6 +549,7 @@ export interface FileRoutesById {
   "/_app/settings/tailscale": typeof AppSettingsTailscaleRoute
   "/_app/settings/telemetry": typeof AppSettingsTelemetryRoute
   "/_app/settings/updates": typeof AppSettingsUpdatesRoute
+  "/_app/incidents/": typeof AppIncidentsIndexRoute
   "/_app/settings/": typeof AppSettingsIndexRoute
   "/_app/p/$projectId/": typeof AppPProjectIdIndexRoute
   "/_app/p/$projectId/s/$serviceId": typeof AppPProjectIdSServiceIdRouteWithChildren
@@ -564,6 +591,7 @@ export interface FileRouteTypes {
     | "/templates"
     | "/cli/approve"
     | "/dev/kit"
+    | "/incidents/$incidentId"
     | "/settings/ai"
     | "/settings/api-keys"
     | "/settings/appearance"
@@ -573,6 +601,7 @@ export interface FileRouteTypes {
     | "/settings/general"
     | "/settings/git-providers"
     | "/settings/github"
+    | "/settings/incidents"
     | "/settings/maintenance"
     | "/settings/notifications"
     | "/settings/people"
@@ -583,6 +612,7 @@ export interface FileRouteTypes {
     | "/settings/tailscale"
     | "/settings/telemetry"
     | "/settings/updates"
+    | "/incidents/"
     | "/settings/"
     | "/p/$projectId/"
     | "/p/$projectId/s/$serviceId"
@@ -621,6 +651,7 @@ export interface FileRouteTypes {
     | "/cli/approve"
     | "/dev/kit"
     | "/"
+    | "/incidents/$incidentId"
     | "/settings/ai"
     | "/settings/api-keys"
     | "/settings/appearance"
@@ -630,6 +661,7 @@ export interface FileRouteTypes {
     | "/settings/general"
     | "/settings/git-providers"
     | "/settings/github"
+    | "/settings/incidents"
     | "/settings/maintenance"
     | "/settings/notifications"
     | "/settings/people"
@@ -640,6 +672,7 @@ export interface FileRouteTypes {
     | "/settings/tailscale"
     | "/settings/telemetry"
     | "/settings/updates"
+    | "/incidents"
     | "/settings"
     | "/p/$projectId"
     | "/p/$projectId/s/$serviceId/advanced"
@@ -679,6 +712,7 @@ export interface FileRouteTypes {
     | "/cli/approve"
     | "/dev/kit"
     | "/_app/"
+    | "/_app/incidents/$incidentId"
     | "/_app/settings/ai"
     | "/_app/settings/api-keys"
     | "/_app/settings/appearance"
@@ -688,6 +722,7 @@ export interface FileRouteTypes {
     | "/_app/settings/general"
     | "/_app/settings/git-providers"
     | "/_app/settings/github"
+    | "/_app/settings/incidents"
     | "/_app/settings/maintenance"
     | "/_app/settings/notifications"
     | "/_app/settings/people"
@@ -698,6 +733,7 @@ export interface FileRouteTypes {
     | "/_app/settings/tailscale"
     | "/_app/settings/telemetry"
     | "/_app/settings/updates"
+    | "/_app/incidents/"
     | "/_app/settings/"
     | "/_app/p/$projectId/"
     | "/_app/p/$projectId/s/$serviceId"
@@ -846,6 +882,20 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof DevKitRouteImport
       parentRoute: typeof rootRouteImport
     }
+    "/_app/incidents/": {
+      id: "/_app/incidents/"
+      path: "/incidents"
+      fullPath: "/incidents/"
+      preLoaderRoute: typeof AppIncidentsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    "/_app/incidents/$incidentId": {
+      id: "/_app/incidents/$incidentId"
+      path: "/incidents/$incidentId"
+      fullPath: "/incidents/$incidentId"
+      preLoaderRoute: typeof AppIncidentsIncidentIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     "/_app/settings/": {
       id: "/_app/settings/"
       path: "/"
@@ -914,6 +964,13 @@ declare module "@tanstack/react-router" {
       path: "/github"
       fullPath: "/settings/github"
       preLoaderRoute: typeof AppSettingsGithubRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    "/_app/settings/incidents": {
+      id: "/_app/settings/incidents"
+      path: "/incidents"
+      fullPath: "/settings/incidents"
+      preLoaderRoute: typeof AppSettingsIncidentsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     "/_app/settings/maintenance": {
@@ -1146,6 +1203,7 @@ interface AppSettingsRouteChildren {
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
   AppSettingsGitProvidersRoute: typeof AppSettingsGitProvidersRoute
   AppSettingsGithubRoute: typeof AppSettingsGithubRoute
+  AppSettingsIncidentsRoute: typeof AppSettingsIncidentsRoute
   AppSettingsMaintenanceRoute: typeof AppSettingsMaintenanceRoute
   AppSettingsNotificationsRoute: typeof AppSettingsNotificationsRoute
   AppSettingsPeopleRoute: typeof AppSettingsPeopleRoute
@@ -1169,6 +1227,7 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
   AppSettingsGitProvidersRoute: AppSettingsGitProvidersRoute,
   AppSettingsGithubRoute: AppSettingsGithubRoute,
+  AppSettingsIncidentsRoute: AppSettingsIncidentsRoute,
   AppSettingsMaintenanceRoute: AppSettingsMaintenanceRoute,
   AppSettingsNotificationsRoute: AppSettingsNotificationsRoute,
   AppSettingsPeopleRoute: AppSettingsPeopleRoute,
@@ -1249,6 +1308,8 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppTemplatesRoute: typeof AppTemplatesRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppIncidentsIncidentIdRoute: typeof AppIncidentsIncidentIdRoute
+  AppIncidentsIndexRoute: typeof AppIncidentsIndexRoute
   AppPProjectIdIndexRoute: typeof AppPProjectIdIndexRoute
   AppPProjectIdSServiceIdRoute: typeof AppPProjectIdSServiceIdRouteWithChildren
 }
@@ -1263,6 +1324,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppTemplatesRoute: AppTemplatesRoute,
   AppIndexRoute: AppIndexRoute,
+  AppIncidentsIncidentIdRoute: AppIncidentsIncidentIdRoute,
+  AppIncidentsIndexRoute: AppIncidentsIndexRoute,
   AppPProjectIdIndexRoute: AppPProjectIdIndexRoute,
   AppPProjectIdSServiceIdRoute: AppPProjectIdSServiceIdRouteWithChildren,
 }

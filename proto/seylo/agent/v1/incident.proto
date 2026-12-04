@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package seylo.agent.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Incidents (added in 0.2.27): what the panel reads from a node after it was
+// unreachable or rebooted, to explain why. The agent offers a fixed menu of
+// read-only checks (IncidentCheckKind); the panel and its AI analysis pick
+// from it, never a command line. Every text output is redacted like a
+// troubleshoot report (secrets and emails, public addresses on request).
+//
+// The agent also keeps a connectivity recorder (go/internal/netwatch): a
+// sample every 10 s (gateway, 1.1.1.1, link state, the panel connection) kept
+// 3 days, and per-minute interface counters kept 14 days, in files under the
+// data dir, so the time the node was cut off is still there to read once it
+// is back.
+
+enum IncidentCheckKind {
+  INCIDENT_CHECK_KIND_UNSPECIFIED = 0;
+  // Boot time, uptime, the last boots (journalctl --list-boots) and the
+  // reboot and shutdown records (last -x).
+  INCIDENT_CHECK_KIND_UPTIME = 1;
+  // The last lines the previous boot wrote to the journal, and whether it
+  // ended with a clean shutdown.
+  INCIDENT_CHECK_KIND_PREVIOUS_BOOT = 2;
+  // Kernel messages in the window (journalctl -k).
+  INCIDENT_CHECK_KIND_KERNEL_LOG = 3;
+  // Out-of-memory kills in the window.
+  INCIDENT_CHECK_KIND_OOM = 4;
+  // The main interface: carrier, speed, duplex, carrier changes (ip -s
+  // link, ethtool when installed).
+  INCIDENT_CHECK_KIND_LINK = 5;
+  // The main interface's counters now (packets, bytes, errors, drops).
+  INCIDENT_CHECK_KIND_NIC_COUNTERS = 6;
+  // Per-minute traffic in the window from the recorder; also returned as
+  // `minutes`.
+  INCIDENT_CHECK_KIND_TRAFFIC = 7;
+  // The 10 s connectivity samples in the window from the recorder, runs of
+  // the same state folded into one line.
+  INCIDENT_CHECK_KIND_RECORDER = 8;
+  // Docker, containerd and Wings in the window (their journals).
+  INCIDENT_CHECK_KIND_SERVICES = 9;
+  // SSH logins accepted in the window and how many attempts failed.
+  INCIDENT_CHECK_KIND_LOGINS = 10;
+  // Package updates in the window (apt history, unattended-upgrades).
+  INCIDENT_CHECK_KIND_UPDATES = 11;
+  // The BMC's event log (ipmitool sel), when ipmitool is installed.
+  INCIDENT_CHECK_KIND_BMC = 12;
+  // Kernel crash dumps and pstore records.
+  INCIDENT_CHECK_KIND_CRASH_DUMPS = 13;
+  // Error-level journal lines in the window.
+  INCIDENT_CHECK_KIND_SYSTEM_ERRORS = 14;
+  // The agent's own journal in the window.
+  INCIDENT_CHECK_KIND_AGENT_LOG = 15;
+}
+
+message IncidentCheckRequest {
+  IncidentCheckKind check = 1;
+  // The window to read; checks that read the present ignore it. Both
+  // default to the last hour; the window is at most 7 days.
+  google.protobuf.Timestamp since = 2;
+  google.protobuf.Timestamp until = 3;
+  // Also replace public IP addresses (troubleshoot RedactOptions.IPs).
+  bool redact_ips = 4;
+}
+
+message IncidentCheckResponse {
+  // Plain text, redacted, at most 64 KiB.
+  string output = 1;
+  // The output was cut to fit.
+  bool truncated = 2;
+  // The check cannot run on this node (a tool is missing, the recorder has
+  // no data for the window); `output` says why.
+  bool unavailable = 3;
+  // INCIDENT_CHECK_KIND_TRAFFIC only: the recorder's minutes in the window,
+  // oldest first, at most 10080 (7 days).
+  repeated TrafficMinute minutes = 4;
+}
+
+// TrafficMinute is one minute of the main interface as the recorder saw it.
+message TrafficMinute {
+  google.protobuf.Timestamp start = 1;
+  uint64 rx_bytes = 2;
+  uint64 tx_bytes = 3;
+  uint64 rx_packets = 4;
+  uint64 tx_packets = 5;
+  uint64 rx_errors = 6;
+  uint64 rx_dropped = 7;
+  // Probes to the gateway and to 1.1.1.1 that got no answer this minute,
+  // out of probes_sent each.
+  uint32 probes_sent = 8;
+  uint32 gateway_lost = 9;
+  uint32 internet_lost = 10;
+  // The link had no carrier at some sample this minute.
+  bool carrier_down = 11;
+  // The agent was connected to the panel at the minute's last sample.
+  bool panel_connected = 12;
+}
+
+// ProbeHostRequest asks a node to check another machine from where it
+// stands: ping, the neighbor (ARP/NDP) entry when it shares a subnet, and
+// TCP connects. The panel uses it while a node is unreachable, from the
+// other nodes, ideally ones on the same network.
+message ProbeHostRequest {
+  // An IP address literal; host names are refused.
+  string address = 1;
+  // ICMP echo requests to send, default 3, at most 5.
+  uint32 ping_count = 2;
+  // TCP ports to connect to, at most 4.
+  repeated uint32 tcp_ports = 3;
+}
+
+message ProbeHostResponse {
+  uint32 ping_sent = 1;
+  uint32 ping_received = 2;
+  // Average round trip of the answered pings.
+  google.protobuf.Duration ping_rtt = 3;
+  // Why ping could not run at all (no ICMP socket); empty when it ran.
+  string ping_error = 4;
+  // The address is on one of this node's own subnets.
+  bool same_subnet = 5;
+  // The neighbor table's state for the address after the pings, as `ip
+  // neigh` names it ("REACHABLE", "STALE", "FAILED", "INCOMPLETE"), empty
+  // when there is no entry or the address is not on a local subnet.
+  string neighbor_state = 6;
+  repeated TcpPortProbe tcp = 7;
+}
+
+message TcpPortProbe {
+  uint32 port = 1;
+  // "open", "refused" or "timeout"; "error" with `error` otherwise.
+  string result = 2;
+  google.protobuf.Duration rtt = 3;
+  string error = 4;
+}
+
+// ConnectivityRecorder (NodeSettings.connectivity) turns the recorder's two
+// parts on: the 10 s samples (kept 3 days) and the per-minute interface
+// history (kept 14 days). Files live in <data dir>/netwatch.
+message ConnectivityRecorder {
+  bool samples = 1;
+  bool minutes = 2;
+}

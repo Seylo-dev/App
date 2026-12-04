@@ -12,6 +12,7 @@
 import { mkdirSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { ids, nodes as demoNodes } from "./demo/fixtures";
+import { incidentIds } from "./demo/incidents";
 import { installDemo, modes, type Preset, presets } from "./demo/routes";
 import { ids as svc } from "./demo/service";
 import { expect, stateFile, test } from "./helpers";
@@ -37,6 +38,10 @@ export const screens: [string, string, ("dialog" | "page")?][] = [
   ["templates-docker-hub", "/templates?tab=docker-hub&q=gitea"],
   ["activity", "/activity"],
   ["approvals", "/approvals"],
+  // Incidents (Main, Incident and Ongoing boards): the list, a resolved one with its analysis, one still going.
+  ["incidents", "/incidents"],
+  ["incident-resolved", `/incidents/${incidentIds.cut}`],
+  ["incident-ongoing", `/incidents/${incidentIds.ongoing}`],
   ["cli-approve", "/cli/approve?code=ABCD-EFGH"],
   ["kit", "/dev/kit"],
   // An app with every tab (Service.dc.html, Deployments, Environment, Domains).
@@ -88,6 +93,7 @@ export const screens: [string, string, ("dialog" | "page")?][] = [
       "git-providers",
       "cloudflare",
       "notifications",
+      "incidents",
       "backups",
       "cleanup",
       "maintenance",

@@ -26,6 +26,9 @@ type JournalOptions struct {
 	Tail int
 	// Since overrides Tail when set.
 	Since time.Time
+	// Until ends the range (journalctl --until). With Until set, Tail
+	// applies again: the last Tail lines of the range from Since to Until.
+	Until time.Time
 }
 
 // Journal reads a unit's journal as JSON (`journalctl -o json`), oldest
@@ -34,7 +37,12 @@ func (u *Units) Journal(ctx context.Context, unit string, opts JournalOptions) (
 	args := []string{"--unit", unit, "--no-pager", "--output", "json", "--output-fields", "MESSAGE,PRIORITY"}
 	if !opts.Since.IsZero() {
 		args = append(args, "--since", "@"+strconv.FormatInt(opts.Since.Unix(), 10))
-	} else {
+	}
+	if !opts.Until.IsZero() {
+		// Rounded up, so a line in the last second is in.
+		args = append(args, "--until", "@"+strconv.FormatInt(opts.Until.Add(time.Second-1).Unix(), 10))
+	}
+	if opts.Since.IsZero() || !opts.Until.IsZero() {
 		tail := opts.Tail
 		if tail <= 0 {
 			tail = 500

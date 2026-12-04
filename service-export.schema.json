@@ -2048,6 +2048,18 @@
                   {
                     "const": "security_change",
                     "type": "string"
+                  },
+                  {
+                    "const": "incident_opened",
+                    "type": "string"
+                  },
+                  {
+                    "const": "incident_analyzed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "incident_still_down",
+                    "type": "string"
                   }
                 ]
               },

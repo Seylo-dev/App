@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { approvals, auth, system } from "@seylo/ops";
+import { approvals, auth, incidents, system } from "@seylo/ops";
 import type { ComponentType } from "react";
 import { t } from "../../i18n/t";
 import { hiddenSidebarItems, withSidebarItem } from "../../lib/use-sidebar-items";
@@ -25,6 +25,8 @@ const pending = (pendingCount: number): Answer => [
   { status: "pending", limit: 1 },
   { approvals: [], nextCursor: null, pendingCount },
 ];
+
+const incidentStatus = (enabled: boolean, ongoing = 0, visible = true): Answer => [incidents.status, {}, { enabled, visible, ongoing }];
 
 const sidebar = (answers: Answer[]) => renderStatic(() => <MainNavLinks nodeCount={3} />, answers);
 
@@ -73,6 +75,25 @@ test("Approvals turned off comes back while a request waits, with its count", as
 test("only hides: Approvals left on stays out while MCP and the assistant are off and nothing waits", async () => {
   const out = await sidebar([prefs([]), features(false), pending(0)]);
   expect(navLinks(out)).toEqual(["Dashboard", "Nodes3", "Templates", "Activity", "Settings"]);
+});
+
+test("Incidents shows while they are on and visible, with a badge while one is ongoing", async () => {
+  const on = await sidebar([prefs(), features(true), pending(0), incidentStatus(true)]);
+  expect(navLinks(on)).toEqual(["Dashboard", "Nodes3", "Templates", "Activity", "Incidents", "Approvals", "Settings"]);
+  expect(on).not.toContain("ongoing");
+
+  const down = await sidebar([prefs(), features(true), pending(0), incidentStatus(true, 1)]);
+  expect(down).toContain('href="/incidents"');
+  expect(down).toContain(t("incidents.ongoingBadge", { count: 1 }));
+
+  // Off, or not for this viewer: out of the sidebar.
+  for (const answer of [incidentStatus(false), incidentStatus(true, 0, false)]) {
+    const out = await sidebar([prefs(), features(true), pending(0), answer]);
+    expect(out).not.toContain('href="/incidents"');
+  }
+  // Turned off under Preferences: out too, also while one is ongoing.
+  const hidden = await sidebar([prefs(["incidents"]), features(true), pending(0), incidentStatus(true, 2)]);
+  expect(hidden).not.toContain('href="/incidents"');
 });
 
 test("until the preferences answer, placeholders instead of items that may be turned off", async () => {
