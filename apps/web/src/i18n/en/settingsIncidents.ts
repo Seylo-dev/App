@@ -34,7 +34,8 @@ export default {
     seconds: { one: "{count} second", other: "{count} seconds" },
     minutes: { one: "{count} minute", other: "{count} minutes" },
     confirm: "Confirm from another node",
-    confirmHint: "A second node must fail to reach it too, so a blip on the panel's own network doesn't open one.",
+    confirmHint:
+      "Asked first whether it reaches the node that is down, to tell a dead server from a network problem between it and the panel. The panel also checks its own network first, so a blip there opens nothing.",
     anyNode: "Any other node",
     alsoWhen: "Also open one when",
     onReboot: "A node rebooted, even if it came back before anyone noticed",
