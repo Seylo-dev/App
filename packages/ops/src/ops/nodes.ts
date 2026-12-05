@@ -450,7 +450,8 @@ export const setCanBuild = defineOp({
   id: "nodes.setCanBuild",
   kind: "mutation",
   summary: "Allow or forbid builds on a node",
-  description: "Turns builds on this node on or off. Images built anywhere run on every node, so small nodes usually leave this off.",
+  description:
+    "Turns builds on this node on or off. Its images run on every node of the same CPU type (amd64 or arm64), and it only builds for services on nodes of that type. Small nodes usually leave this off.",
   input: Type.Object({ nodeId: Id, canBuild: Type.Boolean() }),
   output: Node,
   permission: permission.global("nodes.manage"),

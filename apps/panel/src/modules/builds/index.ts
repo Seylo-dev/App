@@ -5,10 +5,10 @@ import { builds as buildOps, OpError } from "@seylo/ops";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { builds, deployments, nodes, projects, services } from "../../db/schema";
 import { implement } from "../../ops/implement";
-import { hasBuildx } from "../deployments/source";
+import { archMismatchMessage, archOf, hasBuildx, targetArches } from "../deployments/source";
 import { defineModule } from "../module";
 import { publishService, updateSpec } from "../services/ops";
-import { loadService } from "../services/rows";
+import { loadService, placementsOf } from "../services/rows";
 import { readSpec } from "../services/spec";
 import { buildQueue, buildSlotLimits, queueOrder } from "./slots";
 
@@ -71,19 +71,25 @@ const queue = implement(buildOps.queue, (input, ctx) => {
 
 function buildNodes(ctx: Parameters<typeof queue.run>[1]) {
   const slots = buildQueue(ctx.db).nodes;
-  const rows = ctx.db.select({ id: nodes.id, name: nodes.name, canBuild: nodes.canBuild }).from(nodes).orderBy(asc(nodes.name)).all();
+  const rows = ctx.db
+    .select({ id: nodes.id, name: nodes.name, canBuild: nodes.canBuild, facts: nodes.facts })
+    .from(nodes)
+    .orderBy(asc(nodes.name))
+    .all();
   // The limit pickBuildNode compares free slots by, so the Deployments page names the node it picks.
   const limits = buildSlotLimits(
     ctx.db,
     rows.map((n) => n.id),
   );
   // hasBuildx: the same rule pickBuildNode and updateSettings use, so the picker shows what they refuse.
-  return rows.map((n) => {
+  return rows.map(({ facts, ...n }) => {
     const s = slots.get(n.id);
     const queued = s ? s.running + s.queued : 0;
     const waiting = s?.waiting ?? 0;
     return {
       ...n,
+      // The rule pickBuildNode keeps builds on: a node of the service's CPU type.
+      arch: archOf(ctx, { id: n.id, facts }),
       online: ctx.agents.isOnline(n.id),
       hasBuildx: hasBuildx(ctx, n.id),
       queued,
@@ -96,7 +102,12 @@ function buildNodes(ctx: Parameters<typeof queue.run>[1]) {
 
 const getSettings = implement(buildOps.getSettings, (input, ctx) => {
   const row = loadService(ctx.db, input.serviceId);
-  return { settings: readSpec(row.spec).build, nodes: buildNodes(ctx) };
+  const placed = (placementsOf(ctx.db, [row.id]).get(row.id) ?? []).map((p) => p.nodeId);
+  return {
+    settings: readSpec(row.spec).build,
+    nodes: buildNodes(ctx),
+    targetArches: targetArches(ctx, placed).map((a) => a.arch),
+  };
 });
 
 const updateSettings = implement(buildOps.updateSettings, (input, ctx) => {
@@ -107,6 +118,16 @@ const updateSettings = implement(buildOps.updateSettings, (input, ctx) => {
     const node = ctx.db.select().from(nodes).where(eq(nodes.id, input.buildNodeId)).get();
     if (!node) throw new OpError("NOT_FOUND", "No node with this id.", { field: "buildNodeId" });
     if (!node.canBuild) throw new OpError("BAD_REQUEST", `${node.name} does not have Can build on.`, { field: "buildNodeId" });
+    // Its images would not start where the service runs, so every deploy would stop on it (pickBuildNode).
+    const placed = (placementsOf(ctx.db, [row.id]).get(row.id) ?? []).map((p) => p.nodeId);
+    const arches = targetArches(ctx, placed);
+    const nodeArch = archOf(ctx, node);
+    if (arches.length === 1 && arches[0] && nodeArch !== arches[0].arch) {
+      throw new OpError("BAD_REQUEST", archMismatchMessage(node.name, nodeArch, arches[0]), {
+        field: "buildNodeId",
+        reason: "archMismatch",
+      });
+    }
     // Every deploy would stop on it (pickBuildNode): say so now, not at the next deploy.
     if (!hasBuildx(ctx, node.id)) {
       throw new OpError("BAD_REQUEST", `${node.name} has no docker buildx. Install docker-buildx-plugin on it.`, { field: "buildNodeId" });

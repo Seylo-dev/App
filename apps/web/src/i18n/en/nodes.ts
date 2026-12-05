@@ -211,7 +211,7 @@ export default {
     // The same name as the node list's column, so the setting reads the same in both places.
     canBuild: "Can build",
     canBuildHint:
-      "This node gets the source, git credentials and build-time secrets of everything it builds, from any project, and the images it builds run on every node. Services build on their own node first. Turn it off for servers you do not fully trust and for small nodes.",
+      "This node gets the source, git credentials and build-time secrets of everything it builds, from any project, and the images it builds run on every node of the same CPU type (amd64 or arm64); it never builds for nodes of another type. Services build on their own node first. Turn it off for servers you do not fully trust and for small nodes.",
     gamesFirst: "Game servers first",
     gamesFirstHint: "Wings runs on this node: give game servers CPU priority over this panel's services when the CPU is busy.",
     panelAddress: "Panel address",

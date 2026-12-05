@@ -179,9 +179,10 @@ function BuildForm({ service, data, dockerfileOnly }: { service: ServiceDetail; 
             <SelectContent>
               <SelectItem value={auto}>{t("service.automatic")}</SelectItem>
               {data.nodes.map((n) => {
-                const note = cantBuildNote(n) ?? buildLoadNote(n);
+                const cant = cantBuildNote(n, data.targetArches);
+                const note = cant ?? buildLoadNote(n);
                 return (
-                  <SelectItem key={n.id} value={n.id} disabled={cantBuildNote(n) !== null}>
+                  <SelectItem key={n.id} value={n.id} disabled={cant !== null}>
                     {n.name}
                     {note ? ` · ${note}` : ""}
                   </SelectItem>

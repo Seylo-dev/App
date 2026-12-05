@@ -50,6 +50,13 @@ export const BuildNode = Type.Object({
    * 0.2.1.
    */
   hasBuildx: Type.Boolean(),
+  /**
+   * The node's CPU type as its agent reports it ("amd64" or "arm64"); null
+   * when it never reported one. Builds only go to a node of the same type as
+   * the service's nodes: an image built for one type does not start on the
+   * other. Added in 0.2.28.
+   */
+  arch: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   /** Builds waiting or running there now. */
   queued: Type.Integer({ minimum: 0 }),
   /**
@@ -133,9 +140,17 @@ export const getSettings = defineOp({
   kind: "query",
   summary: "Get a service's build settings",
   description:
-    "Returns how a service is built (builder, paths, inline Dockerfile, command overrides, build node) and the nodes it could build on, with whether each can build.",
+    "Returns how a service is built (builder, paths, inline Dockerfile, command overrides, build node) and the nodes it could build on, with whether each can build and its CPU type. targetArches are the CPU types of the nodes the service runs on: builds only go to a node of that type, and a service on nodes of two types cannot be built (deploy an image made for both instead).",
   input: Type.Object({ serviceId: Id }),
-  output: Type.Object({ settings: BuildSettings, nodes: Type.Array(BuildNode) }),
+  output: Type.Object({
+    settings: BuildSettings,
+    nodes: Type.Array(BuildNode),
+    /**
+     * CPU types of the service's nodes, sorted; empty when it runs nowhere
+     * yet or its nodes never reported one (then any builder will do). Added in 0.2.28.
+     */
+    targetArches: Type.Optional(Type.Array(Type.String())),
+  }),
   permission: permission.service("services.view", serviceScope),
   mcp: true,
   audit: false,
@@ -146,7 +161,7 @@ export const updateSettings = defineOp({
   kind: "mutation",
   summary: "Change a service's build settings",
   description:
-    "Changes how a service is built. Omitted fields keep their value. Takes effect on the next deploy. buildNodeId must name a node with Can build on whose agent does not report docker buildx missing, or be null for automatic; the node the service has already is not checked again.",
+    "Changes how a service is built. Omitted fields keep their value. Takes effect on the next deploy. buildNodeId must name a node with Can build on whose agent does not report docker buildx missing and of the same CPU type (amd64 or arm64) as the nodes the service runs on, or be null for automatic (which picks only nodes of that type); the node the service has already is not checked again.",
   input: Type.Object({
     serviceId: Id,
     builder: Type.Optional(Builder),

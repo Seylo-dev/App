@@ -5,6 +5,7 @@
 import { create } from "@bufbuild/protobuf";
 import { OpError } from "@seylo/ops";
 import { Builder, type BuildRequest, BuildRequestSchema } from "@seylo/proto";
+import { inArray } from "drizzle-orm";
 import { nodes } from "../../db/schema";
 import type { Deps } from "../../deps";
 import { buildQueue, buildSlotLimits } from "../builds/slots";
@@ -16,10 +17,13 @@ import { githubSourceAuth } from "../github/account";
 import { githubCommit } from "../github/app";
 import { type CommitInfo, clientFor } from "../gitProviders/client";
 import { loadProvider, openToken } from "../gitProviders/rows";
+import { storedFacts } from "../nodes/parallel-builds";
 import type { ServiceRow } from "../services/rows";
 import { assertCredentialHost } from "../services/source-guard";
 import type { ServiceSpecJson } from "../services/spec";
 import { checkTarget } from "../uptime/targets";
+
+type NodeRow = typeof nodes.$inferSelect;
 
 /** Port of the panel registry relay every agent serves on loopback. */
 export const registryRelay = "127.0.0.1:5755";
@@ -238,6 +242,52 @@ export async function resolveBuild(
   }
 }
 
+/** A node's CPU type as its agent reports it ("amd64", "arm64"): live, else stored at its last connect; null when it never said. */
+export function archOf(deps: Pick<Deps, "agents">, node: { id: string; facts: NodeRow["facts"] }): string | null {
+  return deps.agents.state.get(node.id)?.facts?.arch || storedFacts(node.facts)?.arch || null;
+}
+
+export type TargetArch = { arch: string; nodes: string[] };
+
+/**
+ * The CPU types of the nodes a service runs on, each with the names of its
+ * nodes, by type. An image built on one CPU type does not start on another,
+ * so builds only go to a node of that type. Nodes that never reported one
+ * are left out: with none known, any builder will do, as before 0.2.28.
+ */
+export function targetArches(deps: Pick<Deps, "agents" | "db">, nodeIds: readonly string[]): TargetArch[] {
+  if (nodeIds.length === 0) return [];
+  const rows = deps.db
+    .select({ id: nodes.id, name: nodes.name, facts: nodes.facts })
+    .from(nodes)
+    .where(inArray(nodes.id, [...nodeIds]))
+    .all();
+  const byArch = new Map<string, string[]>();
+  for (const row of rows) {
+    const arch = archOf(deps, row);
+    if (arch) byArch.set(arch, [...(byArch.get(arch) ?? []), row.name]);
+  }
+  return [...byArch]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([arch, names]) => ({ arch, nodes: names.sort((a, b) => a.localeCompare(b)) }));
+}
+
+/** "a", "a and b", "a, b and c". */
+function nameList(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** Why a service on nodes of more than one CPU type cannot be built. */
+export function mixedArchMessage(arches: readonly TargetArch[]): string {
+  const parts = arches.map((a) => `${a.arch} nodes (${nameList(a.nodes)})`);
+  return `This service runs on ${nameList(parts)}. An image built for one CPU type does not start on another, so one build cannot serve them all. Keep it on nodes of one type, or deploy an image made for each.`;
+}
+
+/** Why a build node of another CPU type than the service's nodes is refused. */
+export function archMismatchMessage(node: string, nodeArch: string | null, want: TargetArch): string {
+  return `${node} builds ${nodeArch ?? "images for another CPU type"}${nodeArch ? " images" : ""}, which do not start on this service's ${want.arch} nodes (${nameList(want.nodes)}). Pick an ${want.arch} node to build on, or Automatic.`;
+}
+
 /**
  * Picks the build node: the one set in the build settings, else the
  * service's own node when it can build, else the online node with Can build
@@ -245,40 +295,55 @@ export async function resolveBuild(
  * builds running or queued there, builds/slots.ts), then the fewest builds
  * in flight, then by name. Automatic picks skip nodes whose agent reports no
  * docker buildx (every build needs it); agents that report nothing about
- * buildx (before 0.2.1) count as able to build.
+ * buildx (before 0.2.1) count as able to build. Every pick is a node of the
+ * same CPU type as the service's nodes (0.2.28): an image built on arm64
+ * does not start on amd64 and the other way round, so a node of another
+ * type never builds for it, chosen or automatic.
  */
 export function pickBuildNode(deps: Deps, spec: ServiceSpecJson, targetNodeIds: readonly string[]): { id: string; name: string } {
   const candidates = deps.db
-    .select({ id: nodes.id, name: nodes.name, canBuild: nodes.canBuild, disabledAt: nodes.disabledAt })
+    .select({ id: nodes.id, name: nodes.name, canBuild: nodes.canBuild, disabledAt: nodes.disabledAt, facts: nodes.facts })
     .from(nodes)
     .all();
   const builder = (n: (typeof candidates)[number]) =>
     n.canBuild && !n.disabledAt && deps.agents.isOnline(n.id) && deps.agents.supports(n.id, "build");
   const usable = (n: (typeof candidates)[number]) => builder(n) && hasBuildx(deps, n.id);
+  const arches = targetArches(deps, targetNodeIds);
+  if (arches.length > 1) throw new OpError("CONFLICT", mixedArchMessage(arches), { reason: "mixedArch" });
+  const want = arches[0];
+  const fits = (n: (typeof candidates)[number]) => !want || archOf(deps, n) === want.arch;
+  const picked = (n: (typeof candidates)[number]) => ({ id: n.id, name: n.name });
 
   if (spec.build.buildNodeId) {
     const chosen = candidates.find((n) => n.id === spec.build.buildNodeId);
     if (!chosen) throw new OpError("CONFLICT", "The build node in the build settings no longer exists.");
     if (!chosen.canBuild) throw new OpError("CONFLICT", `${chosen.name} does not have Can build on.`);
+    if (want && !fits(chosen))
+      throw new OpError("CONFLICT", archMismatchMessage(chosen.name, archOf(deps, chosen), want), { reason: "archMismatch" });
     if (!deps.agents.isOnline(chosen.id)) throw new OpError("UNAVAILABLE", `${chosen.name} is offline, so it cannot build.`);
     if (!deps.agents.supports(chosen.id, "build"))
       throw new OpError("NOT_IMPLEMENTED", `The agent on ${chosen.name} is too old to build. Update the node.`);
     if (!hasBuildx(deps, chosen.id))
       throw new OpError("CONFLICT", `${chosen.name} has no docker buildx. Install docker-buildx-plugin on it.`);
-    return chosen;
+    return picked(chosen);
   }
   for (const id of targetNodeIds) {
     const own = candidates.find((n) => n.id === id);
-    if (own && usable(own)) return own;
+    if (own && usable(own) && fits(own)) return picked(own);
   }
-  const ready = candidates.filter(usable);
+  const ready = candidates.filter((n) => usable(n) && fits(n));
   if (ready.length === 0) {
     // Builders that are up but lack buildx would otherwise read as "no builder at all".
-    const missing = candidates.filter((n) => builder(n) && !hasBuildx(deps, n.id)).map((n) => n.name);
+    const missing = candidates.filter((n) => builder(n) && fits(n) && !hasBuildx(deps, n.id)).map((n) => n.name);
+    // And builders of another CPU type as "no builder at all" too.
+    const otherArch = want ? candidates.filter((n) => usable(n) && !fits(n)) : [];
+    const kind = want ? `${want.arch} ` : "";
     const message =
       missing.length > 0
-        ? `No online node can build: ${missing.join(", ")} ${missing.length === 1 ? "has" : "have"} no docker buildx. Install docker-buildx-plugin there, turn on Can build for another node (Nodes) or use an image source.`
-        : "No online node can build. Turn on Can build for a node (Nodes) or use an image source.";
+        ? `No online ${kind}node can build: ${missing.join(", ")} ${missing.length === 1 ? "has" : "have"} no docker buildx. Install docker-buildx-plugin there, turn on Can build for another ${kind}node (Nodes) or use an image source.`
+        : want && otherArch.length > 0
+          ? `No online ${want.arch} node can build, and this service runs on ${want.arch} nodes (${nameList(want.nodes)}). ${nameList(otherArch.map((n) => `${n.name} (${archOf(deps, n) ?? "unknown"})`))} ${otherArch.length === 1 ? "builds" : "build"} for another CPU type, whose images would not start there. Turn on Can build for an ${want.arch} node (Nodes) or use an image source.`
+          : `No online ${kind}node can build. Turn on Can build for ${want ? `an ${want.arch} ` : "a "}node (Nodes) or use an image source.`;
     throw new OpError("CONFLICT", message, { reason: "noBuilder" });
   }
   const ids = ready.map((n) => n.id);
@@ -290,10 +355,8 @@ export function pickBuildNode(deps: Deps, spec: ServiceSpecJson, targetNodeIds: 
   };
   // Below 0 when builds wait there for a slot: the node where fewer wait starts the new one sooner.
   const free = (id: string) => (limits.get(id) ?? 1) - inFlight(id);
-  return [...ready].sort((a, b) => free(b.id) - free(a.id) || inFlight(a.id) - inFlight(b.id) || a.name.localeCompare(b.name))[0] as {
-    id: string;
-    name: string;
-  };
+  const best = [...ready].sort((a, b) => free(b.id) - free(a.id) || inFlight(a.id) - inFlight(b.id) || a.name.localeCompare(b.name))[0];
+  return picked(best as (typeof ready)[number]);
 }
 
 /** The agent's last word on docker buildx; unset (agents before 0.2.1) counts as installed. */

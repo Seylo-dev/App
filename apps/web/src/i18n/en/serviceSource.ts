@@ -167,6 +167,7 @@ export default {
     cantBuild: "can't build",
     offline: "offline",
     noBuildx: "no docker buildx",
+    otherArch: "{arch}, other CPU type",
     queued: { one: "{count} build queued", other: "{count} builds queued" },
     // Of a node's builds in flight: the ones holding a slot of its Builds at once, and the ones waiting for one.
     running: "{count} running",

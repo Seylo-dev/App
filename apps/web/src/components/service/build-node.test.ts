@@ -11,6 +11,7 @@ type Node = {
   running: number;
   waiting: number;
   buildsAtOnce: number;
+  arch?: string | null;
 };
 
 const node = (name: string, over: Partial<Node> = {}): Node => ({
@@ -26,8 +27,8 @@ const node = (name: string, over: Partial<Node> = {}): Node => ({
   ...over,
 });
 
-const settings = (nodes: Node[], buildNodeId: string | null = null) =>
-  ({ settings: { buildNodeId }, nodes }) as unknown as Parameters<typeof buildNodeText>[0];
+const settings = (nodes: Node[], buildNodeId: string | null = null, targetArches?: string[]) =>
+  ({ settings: { buildNodeId }, nodes, targetArches }) as unknown as Parameters<typeof buildNodeText>[0];
 
 const git = (...nodeIds: string[]) => ({ source: { type: "github" }, placements: nodeIds.map((nodeId) => ({ nodeId })) });
 
@@ -106,4 +107,43 @@ test("the picker's load note says how many builds run and how many wait for a sl
   expect(buildLoadNote(node("a", { queued: 3, running: 1, waiting: 2 }))).toBe("1 running, 2 waiting");
   // A panel answer without the split (fixtures from before 0.2.15) keeps the old words.
   expect(buildLoadNote({ queued: 3 })).toBe("3 builds queued");
+});
+
+describe("CPU types (0.2.28)", () => {
+  const ra = node("il-ra", { arch: "amd64" });
+  const tlv = node("il-tlv", { arch: "amd64", canBuild: false });
+  // "aarch" sorts first: with equal free slots it would win on name alone.
+  const arm = node("aarch", { arch: "arm64" });
+
+  test("an amd64 service builds on an amd64 node, never on an arm64 one", () => {
+    expect(buildNodeText(settings([arm, ra, tlv], null, ["amd64"]), git(tlv.id))).toBe("Builds on: il-ra (il-tlv can't build)");
+  });
+
+  test("an arm64 service on its own arm64 builder builds there", () => {
+    expect(buildNodeText(settings([arm, ra], null, ["arm64"]), git(arm.id))).toBe("Builds on: aarch");
+  });
+
+  test("a chosen build node of another type says the deploy stops there", () => {
+    expect(buildNodeText(settings([arm, ra, tlv], arm.id, ["amd64"]), git(tlv.id))).toBe(
+      "Build node aarch builds arm64 images, which do not start on this service's nodes",
+    );
+  });
+
+  test("with only builders of another type it names the type that is missing", () => {
+    expect(buildNodeText(settings([arm, tlv], null, ["amd64"]), git(tlv.id))).toBe("No amd64 node can build right now");
+  });
+
+  test("a service on two types can't be built", () => {
+    expect(buildNodeText(settings([arm, ra, tlv], null, ["amd64", "arm64"]), git(tlv.id, arm.id))).toBe(
+      "Can't build: this service runs on nodes of different CPU types",
+    );
+  });
+
+  test("the picker greys out nodes of another type, and a panel without types changes nothing", () => {
+    expect(cantBuildNote(arm, ["amd64"])).toBe("arm64, other CPU type");
+    expect(cantBuildNote(ra, ["amd64"])).toBeNull();
+    expect(cantBuildNote(arm)).toBeNull();
+    expect(cantBuildNote(node("x"), ["amd64"])).toBeNull();
+    expect(buildNodeText(settings([arm, tlv]), git(tlv.id))).toBe("Builds on: aarch (il-tlv can't build)");
+  });
 });

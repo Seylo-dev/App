@@ -14645,7 +14645,7 @@
       "get": {
         "operationId": "builds.getSettings",
         "summary": "Get a service's build settings",
-        "description": "Returns how a service is built (builder, paths, inline Dockerfile, command overrides, build node) and the nodes it could build on, with whether each can build.",
+        "description": "Returns how a service is built (builder, paths, inline Dockerfile, command overrides, build node) and the nodes it could build on, with whether each can build and its CPU type. targetArches are the CPU types of the nodes the service runs on: builds only go to a node of that type, and a service on nodes of two types cannot be built (deploy an image made for both instead).",
         "tags": [
           "builds"
         ],
@@ -14796,6 +14796,16 @@
                           "hasBuildx": {
                             "type": "boolean"
                           },
+                          "arch": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "queued": {
                             "minimum": 0,
                             "type": "integer"
@@ -14813,6 +14823,12 @@
                             "type": "integer"
                           }
                         }
+                      }
+                    },
+                    "targetArches": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
                     }
                   }
@@ -15039,7 +15055,7 @@
       "post": {
         "operationId": "builds.updateSettings",
         "summary": "Change a service's build settings",
-        "description": "Changes how a service is built. Omitted fields keep their value. Takes effect on the next deploy. buildNodeId must name a node with Can build on whose agent does not report docker buildx missing, or be null for automatic; the node the service has already is not checked again.",
+        "description": "Changes how a service is built. Omitted fields keep their value. Takes effect on the next deploy. buildNodeId must name a node with Can build on whose agent does not report docker buildx missing and of the same CPU type (amd64 or arm64) as the nodes the service runs on, or be null for automatic (which picks only nodes of that type); the node the service has already is not checked again.",
         "tags": [
           "builds"
         ],
@@ -59827,7 +59843,7 @@
       "post": {
         "operationId": "nodes.setCanBuild",
         "summary": "Allow or forbid builds on a node",
-        "description": "Turns builds on this node on or off. Images built anywhere run on every node, so small nodes usually leave this off.",
+        "description": "Turns builds on this node on or off. Its images run on every node of the same CPU type (amd64 or arm64), and it only builds for services on nodes of that type. Small nodes usually leave this off.",
         "tags": [
           "nodes"
         ],

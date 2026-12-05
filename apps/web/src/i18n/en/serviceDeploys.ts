@@ -119,6 +119,9 @@ export default {
     buildsOnNoBuildx: "Builds on: {node} ({target} has no docker buildx)",
     chosenNoBuildx: "Build node {node} has no docker buildx",
     noBuilder: "No node can build right now",
+    noBuilderForArch: "No {arch} node can build right now",
+    chosenOtherArch: "Build node {node} builds {arch} images, which do not start on this service's nodes",
+    mixedArch: "Can't build: this service runs on nodes of different CPU types",
   },
   modal: {
     deploy: "Deploy",
