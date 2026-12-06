@@ -1,7 +1,8 @@
 // The connected GitHub account and the New app port, on the demo data:
 // Settings > GitHub's "Use a token" (the steps, the link to GitHub's token
-// page, a refused token saying why, the account card after), the
-// organization access note, the service Source tab with only an account
+// page, a refused token saying why, the account card after), the account's
+// organizations (Connect for one that blocks the panel's OAuth App, Check
+// again, one checked by name, a login without read:org), the service Source tab with only an account
 // connected (no "Connect GitHub first", the account's repositories,
 // connecting with accountId), and the New app Port field (80 filled in,
 // the Docker Hub image's exposed port, an edit that sticks, PORT for
@@ -12,7 +13,7 @@ import { mkdirSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { ids } from "./demo/fixtures";
 import { DemoRefusal } from "./demo/refusal";
-import { githubAccount } from "./demo/repos";
+import { githubAccount, oauthAppPage } from "./demo/repos";
 import { installDemo } from "./demo/routes";
 import { ids as svc } from "./demo/service";
 import { expect, stateFile, test } from "./helpers";
@@ -86,9 +87,8 @@ test("Use a token: the steps and GitHub's token page, a refused token says why, 
   });
   await page.goto("/settings/github");
   await expect(page.getByText("Private repositories without the App")).toBeVisible();
-  // Organizations: what an owner approves, and that the App avoids it.
-  await expect(page.getByText("github.com/organizations/<org>/settings/oauth_application_policy")).toBeVisible();
-  await expect(page.getByText(/The GitHub App installed on the organization needs neither/)).toBeVisible();
+  // No account yet: no organizations to list.
+  await expect(page.getByTestId("github-orgs")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Use a token" }).click();
   const form = page.getByTestId("github-token-form");
@@ -116,8 +116,135 @@ test("Use a token: the steps and GitHub's token page, a refused token says why, 
   await expect(card).toContainText("Fine-grained");
   await expect(card.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(form).toHaveCount(0);
+  // The account's organizations show under it.
+  await expect(page.getByTestId("github-org")).toHaveCount(2);
   await shot(page, "account-card");
   expect(calls("github.tokenConnect").map((c) => c.token)).toEqual([classicNoRepo, goodToken]);
+  expect(errors).toEqual([]);
+});
+
+test("Organizations: Connect for one that blocks the OAuth App, Check again asks GitHub again, and one checked by name", async ({ page }) => {
+  const errors = trackErrors(page);
+  const calls = watchOps(page);
+  const account = {
+    id: githubAccount.id,
+    login: githubAccount.login,
+    method: "device",
+    scopes: ["read:org", "repo"],
+    tokenKind: "classic",
+    connectedAt: new Date().toISOString(),
+  };
+  // An owner grants acme-labs on GitHub mid-test; Starsell is found only by name.
+  let granted = false;
+  let starsell = false;
+  await installDemo(page, {
+    overrides: {
+      "github.status": () => status(account),
+      "github.accountOrgs": () => ({
+        orgs: [
+          ...(starsell ? [{ login: "Starsell", status: "blocked", role: null, message: null }] : []),
+          granted
+            ? { login: "acme-labs", status: "allowed", role: "member", message: null }
+            : { login: "acme-labs", status: "blocked", role: null, message: null },
+          { login: "acme", status: "allowed", role: "owner", message: null },
+        ],
+        connectUrl: oauthAppPage,
+        needsReadOrg: false,
+        checkedAt: new Date().toISOString(),
+      }),
+      "github.checkAccountOrg": (input) => {
+        if (String(input.org).toLowerCase() !== "starsell") {
+          throw new DemoRefusal(404, "NOT_FOUND", `@dana is not a member of ${input.org} on GitHub, or there is no such organization.`, {
+            field: "org",
+          });
+        }
+        starsell = true;
+        return { login: "Starsell", status: "blocked", role: null, message: null };
+      },
+    },
+  });
+  await page.goto("/settings/github");
+  const list = page.getByTestId("github-orgs");
+  await expect(list).toContainText("Whether @dana can read each organization's private repositories here.");
+  const row = (name: string) => list.getByTestId("github-org").filter({ has: page.getByText(name, { exact: true }) });
+
+  const labs = row("acme-labs");
+  await expect(labs).toHaveAttribute("data-status", "blocked");
+  await expect(labs).toContainText("Not approved");
+  await expect(labs.getByRole("link", { name: "Connect" })).toHaveAttribute("href", oauthAppPage);
+  await expect(labs.getByRole("link", { name: "Connect" })).toHaveAttribute("target", "_blank");
+  await expect(labs).toContainText("an owner clicks Grant next to acme-labs. A member clicks Request");
+  await expect(labs.getByRole("link", { name: "github.com/organizations/acme-labs/settings/oauth_application_policy" })).toHaveAttribute(
+    "href",
+    "https://github.com/organizations/acme-labs/settings/oauth_application_policy",
+  );
+  const acme = row("acme");
+  await expect(acme).toHaveAttribute("data-status", "allowed");
+  await expect(acme).toContainText("Can read");
+  await expect(acme).toContainText("Owner");
+  await expect(acme.getByRole("link", { name: "Connect" })).toHaveCount(0);
+  await shot(page, "organizations");
+
+  // The owner granted it on GitHub: Check again asks the panel, which asks GitHub.
+  granted = true;
+  const asked = calls("github.accountOrgs").length;
+  await list.getByRole("button", { name: "Check again" }).click();
+  await expect(labs).toHaveAttribute("data-status", "allowed");
+  await expect(labs).toContainText("Member");
+  await expect(labs.getByRole("link", { name: "Connect" })).toHaveCount(0);
+  expect(calls("github.accountOrgs").length).toBeGreaterThan(asked);
+
+  // GitHub leaves out an organization that blocks the App while the membership is private: check it by name.
+  const field = list.getByLabel(/Not listed\?/);
+  const check = list.getByRole("button", { name: "Check", exact: true });
+  await field.fill("nope");
+  await check.click();
+  await expect(list.getByRole("alert")).toHaveText(/@dana is not a member of nope/);
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await field.fill("Starsell");
+  await check.click();
+  await expect(page.getByText("Starsell checked")).toBeVisible();
+  await expect(row("Starsell")).toHaveAttribute("data-status", "blocked");
+  await expect(row("Starsell").getByRole("link", { name: "Connect" })).toHaveAttribute("href", oauthAppPage);
+  await expect(field).toHaveValue("");
+  await shot(page, "organizations-checked");
+  expect(calls("github.checkAccountOrg").map((c) => c.org)).toEqual(["nope", "Starsell"]);
+  expect(errors).toEqual([]);
+});
+
+test("Organizations: a device login without read:org says to connect again, and an account in none says so", async ({ page }) => {
+  const errors = trackErrors(page);
+  const calls = watchOps(page);
+  const account = {
+    id: githubAccount.id,
+    login: githubAccount.login,
+    method: "device",
+    scopes: ["repo"],
+    tokenKind: "classic",
+    connectedAt: new Date().toISOString(),
+  };
+  await installDemo(page, {
+    overrides: {
+      "github.status": () => status(account),
+      "github.accountOrgs": () => ({ orgs: [], connectUrl: oauthAppPage, needsReadOrg: true, checkedAt: new Date().toISOString() }),
+      "github.deviceStart": () => ({
+        flowId: "flow000000000001",
+        userCode: "WDJB-MJHT",
+        verificationUri: "https://github.com/login/device",
+        intervalSeconds: 5,
+        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }),
+      "github.devicePoll": () => ({ status: "pending", login: null, gitCredentialId: null }),
+    },
+  });
+  await page.goto("/settings/github");
+  const list = page.getByTestId("github-orgs");
+  await expect(list).toContainText("GitHub shows no organizations for @dana.");
+  await expect(list).toContainText("This login is from before the panel asked for read:org");
+  await shot(page, "organizations-read-org");
+  await list.getByRole("button", { name: "Connect again" }).click();
+  await expect(page.getByText("WDJB-MJHT")).toBeVisible();
+  expect(calls("github.deviceStart")).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 

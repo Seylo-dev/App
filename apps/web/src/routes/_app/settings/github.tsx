@@ -2,7 +2,9 @@
 // flow; GitHub sends the browser back here with ?code&state), where it is
 // installed, the webhook URL, and the opt-in connected GitHub account (a
 // device login or a pasted token) whose token lists, clones and watches
-// private repos the App does not reach, with what organizations need.
+// private repos the App does not reach, with its organizations: which ones
+// let it read their private repositories, and a Connect button for the ones
+// that block this panel's OAuth App.
 
 import { github, type OpOutput } from "@seylo/ops";
 import { useOp } from "@seylo/ops/react";
@@ -18,6 +20,7 @@ import { KeyValue } from "@seylo/ui/components/key-value";
 import { SectionCard, SectionCardSkeleton } from "@seylo/ui/components/section-card";
 import { ButtonSkeleton, SkeletonText } from "@seylo/ui/components/skeleton";
 import { toast } from "@seylo/ui/components/toast";
+import { cn } from "@seylo/ui/lib/utils";
 import { IconBrandGithub, IconExternalLink, IconKey, IconRefresh } from "@tabler/icons-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -276,7 +279,7 @@ function AppSection({ data }: { data: Status }) {
 /**
  * "Private repositories without the App": the panel's connected GitHub
  * account, from a device login or a pasted token, the same card either way
- * once connected, and what organizations need.
+ * once connected, and its organizations.
  */
 function AccountSection({ data }: { data: Status }) {
   const [flow, setFlow] = useState<OpOutput<typeof github.deviceStart> | null>(null);
@@ -357,7 +360,7 @@ function AccountSection({ data }: { data: Status }) {
           }}
         />
       )}
-      <OrgAccess />
+      {account && <AccountOrgs account={account} connectAgain={() => start.mutate({})} connecting={start.isPending || flow !== null} />}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
@@ -445,19 +448,185 @@ function TokenForm({ replaces, onDone, onCancel }: { replaces: string | null; on
   );
 }
 
-/** Why an organization's private repositories may not show for a connected account, and how the App avoids it. */
-function OrgAccess() {
-  const [before, after] = t("settingsGithub.orgs.body").split("{url}");
+type Account = NonNullable<Status["account"]>;
+type AccountOrg = OpOutput<typeof github.accountOrgs>["orgs"][number];
+
+const orgTones = { allowed: "green", blocked: "red", invited: "amber", unknown: "amber" } as const;
+
+/**
+ * The connected account's organizations and whether its token reads their
+ * private repositories. GitHub asks again each time the tab comes back into
+ * view (after Connect on GitHub) and on Check again. GitHub hides an
+ * organization that blocks this panel's OAuth App while the membership is
+ * private, so one can be checked by name.
+ */
+function AccountOrgs({ account, connectAgain, connecting }: { account: Account; connectAgain: () => void; connecting: boolean }) {
+  const orgs = useOp(github.accountOrgs, {}, { refetchOnWindowFocus: "always", retry: false });
+  const checking = orgs.isFetching;
   return (
-    <div className="flex flex-col gap-1 pt-1">
-      <span className="text-[13px] font-medium text-ink-strong">{t("settingsGithub.orgs.title")}</span>
-      <p className="m-0 text-[12.5px] leading-relaxed text-muted-foreground">
-        {before}
-        <code className="rounded-chip bg-muted px-1 py-px font-mono text-[11.5px] break-all text-ink-strong">
-          {t("settingsGithub.orgs.url")}
-        </code>
-        {after}
-      </p>
+    <div data-testid="github-orgs" className="flex flex-col gap-3 border-t border-divider pt-4">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[13px] font-medium text-ink-strong">{t("settingsGithub.orgs.title")}</span>
+          <span className="text-[12.5px] leading-normal text-muted-foreground">
+            {t("settingsGithub.orgs.description", { login: account.login })}
+          </span>
+        </div>
+        <Button size="sm" variant="ghost" disabled={checking} onClick={() => void orgs.refetch()}>
+          <IconRefresh size={15} stroke={1.8} className={cn(checking && "animate-spin")} />
+          {checking ? t("settingsGithub.orgs.checking") : t("settingsGithub.orgs.checkAgain")}
+        </Button>
+      </div>
+      <QueryView query={orgs} skeleton={<OrgRowsSkeleton />}>
+        {(data) => (
+          <>
+            {data.needsReadOrg && (
+              <Alert
+                tone="warning"
+                action={
+                  account.method === "device" && (
+                    <Button size="sm" disabled={connecting} onClick={connectAgain}>
+                      <IconBrandGithub size={15} stroke={1.8} />
+                      {t("settingsGithub.orgs.connectAgain")}
+                    </Button>
+                  )
+                }
+              >
+                {t(account.method === "device" ? "settingsGithub.orgs.needsReadOrgDevice" : "settingsGithub.orgs.needsReadOrgToken")}
+              </Alert>
+            )}
+            {data.orgs.length === 0 ? (
+              <p className="m-0 rounded-control bg-raised px-3.5 py-3 text-[13px] text-muted-foreground">
+                {t("settingsGithub.orgs.empty", { login: account.login })}
+              </p>
+            ) : (
+              <ul aria-label={t("settingsGithub.orgs.title")} className="m-0 flex list-none flex-col rounded-control bg-raised p-0">
+                {data.orgs.map((org) => (
+                  <OrgRow key={org.login} org={org} connectUrl={data.connectUrl} />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </QueryView>
+      <CheckOrgForm />
     </div>
+  );
+}
+
+function OrgRowsSkeleton() {
+  return (
+    <div className="flex flex-col rounded-control bg-raised">
+      {[0, 1].map((i) => (
+        <div key={i} className="flex items-center gap-3 border-t border-divider px-3.5 py-3 first:border-t-0">
+          <SkeletonText className="w-28 text-[13px]" />
+          <SkeletonText className="w-16 text-[12px]" />
+          <SkeletonText className="ml-auto w-20 text-[12px]" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One organization: its access, the account's role, and what to do when it blocks the OAuth App. */
+function OrgRow({ org, connectUrl }: { org: AccountOrg; connectUrl: string | null }) {
+  const policyUrl = t("settingsGithub.orgs.policyUrl", { org: org.login });
+  const [before, after] = t("settingsGithub.orgs.blockedHint", { org: org.login }).split("{url}");
+  return (
+    <li
+      data-testid="github-org"
+      data-status={org.status}
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-3.5 py-3 first:border-t-0"
+    >
+      <span className="text-[13px] font-medium text-ink-strong">{org.login}</span>
+      <span className="flex flex-wrap gap-1">
+        <Chip tone={orgTones[org.status]}>{t(`settingsGithub.orgs.status.${org.status}`)}</Chip>
+        {org.role && <Chip tone="gray">{t(`settingsGithub.orgs.roles.${org.role}`)}</Chip>}
+      </span>
+      <span className="ml-auto flex gap-1">
+        {org.status === "blocked" && connectUrl && (
+          <Button asChild size="sm" variant="primary">
+            <a href={connectUrl} target="_blank" rel="noreferrer">
+              {t("settingsGithub.orgs.connect")}
+              <IconExternalLink size={14} stroke={1.8} />
+            </a>
+          </Button>
+        )}
+        {org.status === "invited" && (
+          <Button asChild size="sm">
+            <a href={`https://github.com/orgs/${encodeURIComponent(org.login)}/invitation`} target="_blank" rel="noreferrer">
+              {t("settingsGithub.orgs.acceptInvitation")}
+              <IconExternalLink size={14} stroke={1.8} />
+            </a>
+          </Button>
+        )}
+      </span>
+      {org.status === "blocked" && (
+        <p className="m-0 basis-full text-[12.5px] leading-relaxed text-muted-foreground">
+          {before}
+          <a
+            href={`https://${policyUrl}`}
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono text-[11.5px] break-all text-link hover:text-link-hover"
+          >
+            {policyUrl}
+          </a>
+          {after}
+        </p>
+      )}
+      {org.status === "unknown" && org.message && (
+        <p className="m-0 basis-full text-[12.5px] leading-relaxed break-words text-muted-foreground">{org.message}</p>
+      )}
+    </li>
+  );
+}
+
+/** Checks an organization GitHub left out of the list; the panel keeps it in the list after. */
+function CheckOrgForm() {
+  const [name, setName] = useState("");
+  const check = useSettingsMutation(github.checkAccountOrg, {
+    invalidates: [github.accountOrgs],
+    failure: false,
+    success: (org) => t("settingsGithub.orgs.checked", { org: org.login }),
+    onSuccess: () => setName(""),
+  });
+  const trimmed = name.trim();
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (trimmed) check.mutate({ org: trimmed });
+      }}
+    >
+      <label htmlFor="gh-check-org" className="text-[12.5px] leading-normal text-muted-foreground">
+        {t("settingsGithub.orgs.missing")}
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          id="gh-check-org"
+          value={name}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder={t("settingsGithub.orgs.name")}
+          aria-invalid={check.isError}
+          aria-describedby={check.isError ? "gh-check-org-error" : undefined}
+          className="sm:max-w-xs"
+          onChange={(e) => {
+            setName(e.target.value.replace(/[^A-Za-z0-9-]/g, ""));
+            check.reset();
+          }}
+        />
+        <Button type="submit" disabled={!trimmed || check.isPending}>
+          {t("settingsGithub.orgs.check")}
+        </Button>
+      </div>
+      {check.isError && (
+        <span id="gh-check-org-error" role="alert" className="text-[12.5px] leading-normal text-destructive">
+          {errorMessage(check.error, t("common.unknownError"))}
+        </span>
+      )}
+    </form>
   );
 }

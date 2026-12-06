@@ -4,11 +4,11 @@
 // does not reach.
 
 import { createHash, randomBytes } from "node:crypto";
-import { isPlaceholder, oauthClientId } from "@seylo/brand";
 import { github as githubOps, OpError } from "@seylo/ops";
 import type { Static } from "@sinclair/typebox";
 import { eq, lt, notInArray } from "drizzle-orm";
 import { sourcePickerActions } from "../../auth/access";
+import { githubAvailable, githubEndpoints } from "../../auth/github-device";
 import { userOf } from "../../auth/principal";
 import type { PanelDb } from "../../db/client";
 import { gitCredentials, githubApps, githubDeviceFlows, githubInstallations, githubManifestFlows, sourcePolls } from "../../db/schema";
@@ -45,6 +45,7 @@ import {
   tokenForInstallation,
   webhookUrl,
 } from "./app";
+import { accountScopes, checkOrg, forgetCheckedOrgs, accountOrgs as listAccountOrgs, needsReadOrg, rememberOrg } from "./orgs";
 import { ensureRepoHook, releaseAccountHooks, removeAccountHooks, repoHookOf } from "./repo-hooks";
 
 type GithubApp = Static<typeof githubOps.GithubApp>;
@@ -120,15 +121,18 @@ const status = implement(githubOps.status, (_input, ctx) => {
   return {
     app: row ? toApp(row) : null,
     webhookUrl: webhookUrl(ctx.db),
-    deviceFlowAvailable: !isPlaceholder(oauthClientId),
+    deviceFlowAvailable: githubAvailable(ctx),
     // The owner's connected account (its scopes, how it was connected) is theirs to see, not every member's.
     account: account && ctx.access.can("github.manage") ? toAccount(account) : null,
   };
 });
 
-/** Invalidates what shows the connected account: Settings > GitHub, the pickers and the credential list. */
+/** Invalidates what shows the connected account: Settings > GitHub (its organizations too), the pickers and the credential list. */
 function publishAccount(ctx: Pick<OpContext, "live">): void {
-  ctx.live.publish("panel", { type: "invalidate", ops: [githubOps.status.id, githubOps.installations.id, "git.listCredentials"] });
+  ctx.live.publish("panel", {
+    type: "invalidate",
+    ops: [githubOps.status.id, githubOps.installations.id, githubOps.accountOrgs.id, "git.listCredentials"],
+  });
 }
 
 const startManifest = implement(githubOps.startManifest, (input, ctx) => {
@@ -562,16 +566,19 @@ const tokenConnect = implement(githubOps.tokenConnect, async (input, ctx) => {
 });
 
 // Device flow (like `gh auth login`) for a token that clones private repos.
+// It uses the OAuth App sign-in uses (githubEndpoints), so github.accountOrgs
+// sends people to the App the token belongs to.
 
 const deviceStart = implement(githubOps.deviceStart, async (_input, ctx) => {
-  if (isPlaceholder(oauthClientId))
+  if (!githubAvailable(ctx))
     throw new OpError("NOT_IMPLEMENTED", "This build has no GitHub OAuth App configured, so the device flow is off.", {
       reason: "noClientId",
     });
-  const response = await fetch("https://github.com/login/device/code", {
+  const endpoints = githubEndpoints(ctx);
+  const response = await endpoints.fetch(`${endpoints.loginBase}/login/device/code`, {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify({ client_id: oauthClientId, scope: "repo" }),
+    body: JSON.stringify({ client_id: endpoints.clientId, scope: accountScopes.join(" ") }),
     signal: AbortSignal.timeout(15_000),
   });
   const data = (await response.json().catch(() => null)) as {
@@ -615,10 +622,15 @@ const devicePoll = implement(githubOps.devicePoll, async (input, ctx) => {
   }
   const deviceCode = ctx.secrets.open(flow.deviceCodeSealed, "github.account");
   if (!deviceCode) throw new OpError("CONFLICT", "The device flow cannot be read. Start again.");
-  const response = await fetch("https://github.com/login/oauth/access_token", {
+  const endpoints = githubEndpoints(ctx);
+  const response = await endpoints.fetch(`${endpoints.loginBase}/login/oauth/access_token`, {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify({ client_id: oauthClientId, device_code: deviceCode, grant_type: "urn:ietf:params:oauth:grant-type:device_code" }),
+    body: JSON.stringify({
+      client_id: endpoints.clientId,
+      device_code: deviceCode,
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+    }),
     signal: AbortSignal.timeout(15_000),
   });
   const data = (await response.json().catch(() => null)) as {
@@ -660,8 +672,36 @@ const deviceDisconnect = implement(githubOps.deviceDisconnect, async (_input, ct
   await removeAccountHooks(ctx, existing);
   ctx.db.delete(gitCredentials).where(eq(gitCredentials.id, existing.id)).run();
   forgetAccountRepos(ctx.db);
+  forgetCheckedOrgs(ctx);
   publishAccount(ctx);
   return {};
+});
+
+/** The connected account, or NOT_FOUND saying where to connect one. */
+function requireAccount(ctx: OpContext) {
+  const row = connectedAccount(ctx.db);
+  if (!row) throw new OpError("NOT_FOUND", "No GitHub account is connected. Connect one in Settings > GitHub.");
+  return row;
+}
+
+const accountOrgs = implement(githubOps.accountOrgs, (_input, ctx) => listAccountOrgs(ctx, requireAccount(ctx)));
+
+const checkAccountOrg = implement(githubOps.checkAccountOrg, async (input, ctx) => {
+  const row = requireAccount(ctx);
+  const org = await checkOrg(accountToken(ctx.secrets, row), input.org);
+  if (!org) {
+    const hint = needsReadOrg(row) ? " The token has no read:org scope, so GitHub may hide it: connect the account again first." : "";
+    throw new OpError(
+      "NOT_FOUND",
+      `@${accountLogin(row)} is not a member of ${input.org} on GitHub, or there is no such organization.${hint}`,
+      {
+        field: "org",
+      },
+    );
+  }
+  rememberOrg(ctx, org.login);
+  ctx.live.publish("panel", { type: "invalidate", ops: [githubOps.accountOrgs.id] });
+  return org;
 });
 
 export const githubHandlers = [
@@ -680,4 +720,6 @@ export const githubHandlers = [
   deviceStart,
   devicePoll,
   deviceDisconnect,
+  accountOrgs,
+  checkAccountOrg,
 ];

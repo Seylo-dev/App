@@ -44319,6 +44319,131 @@
         "x-mcp": false
       }
     },
+    "/api/v1/github.accountOrgs": {
+      "get": {
+        "operationId": "github.accountOrgs",
+        "summary": "List the connected account's organizations",
+        "description": "Lists the organizations of the connected GitHub account and whether its token reads their private repositories, asking GitHub each time (GET /user/memberships/orgs/<org>). GitHub leaves an organization that blocks this panel's OAuth App out of the account's organization list, so the list also takes the account's public memberships, the owners of repositories services read through the account, and organizations checked by name (github.checkAccountOrg). A blocked organization lets a device login in once an owner grants this panel's OAuth App at connectUrl (a member requests it there, and the request waits at github.com/organizations/<org>/settings/oauth_application_policy). needsReadOrg: the token lacks the read:org scope, so the list may miss organizations and the checks may fail; connect again (the device flow asks for it) or add it to the token. NOT_FOUND when no account is connected; UNAVAILABLE when GitHub does not answer or rate limits the token (details.reason rateLimited).",
+        "tags": [
+          "github"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "orgs",
+                    "connectUrl",
+                    "needsReadOrg",
+                    "checkedAt"
+                  ],
+                  "properties": {
+                    "orgs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "login",
+                          "status",
+                          "role",
+                          "message"
+                        ],
+                        "properties": {
+                          "login": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "anyOf": [
+                              {
+                                "const": "allowed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "blocked",
+                                "type": "string"
+                              },
+                              {
+                                "const": "invited",
+                                "type": "string"
+                              },
+                              {
+                                "const": "unknown",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "role": {
+                            "anyOf": [
+                              {
+                                "const": "owner",
+                                "type": "string"
+                              },
+                              {
+                                "const": "member",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "message": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "connectUrl": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "needsReadOrg": {
+                      "type": "boolean"
+                    },
+                    "checkedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "query",
+        "x-permission": "github.manage",
+        "x-mcp": true
+      }
+    },
     "/api/v1/github.branches": {
       "get": {
         "operationId": "github.branches",
@@ -44419,6 +44544,120 @@
         "x-op-kind": "query",
         "x-permission": "project:services.create",
         "x-mcp": true
+      }
+    },
+    "/api/v1/github.checkAccountOrg": {
+      "post": {
+        "operationId": "github.checkAccountOrg",
+        "summary": "Check an organization for the connected account",
+        "description": "Checks one organization by name, for one GitHub leaves out of the account's list (it blocks this panel's OAuth App and the account's membership is private), and keeps it in github.accountOrgs from then on. NOT_FOUND (details.field org) when the account is not a member of it or there is no such organization.",
+        "tags": [
+          "github"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "org"
+                ],
+                "properties": {
+                  "org": {
+                    "minLength": 1,
+                    "maxLength": 39,
+                    "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "login",
+                    "status",
+                    "role",
+                    "message"
+                  ],
+                  "properties": {
+                    "login": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "anyOf": [
+                        {
+                          "const": "allowed",
+                          "type": "string"
+                        },
+                        {
+                          "const": "blocked",
+                          "type": "string"
+                        },
+                        {
+                          "const": "invited",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unknown",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "role": {
+                      "anyOf": [
+                        {
+                          "const": "owner",
+                          "type": "string"
+                        },
+                        {
+                          "const": "member",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "mutation",
+        "x-permission": "github.manage",
+        "x-mcp": false
       }
     },
     "/api/v1/github.connectRepo": {
@@ -46461,7 +46700,7 @@
       "post": {
         "operationId": "github.deviceStart",
         "summary": "Connect a GitHub account for private repos",
-        "description": "Starts the GitHub device flow (like gh auth login) to get a token with the repo scope, so the panel can clone private repositories without the App. Show userCode and open verificationUri, then poll github.devicePoll every intervalSeconds. Opt-in; the App stays the recommended way.",
+        "description": "Starts the GitHub device flow (like gh auth login) to get a token with the repo and read:org scopes, so the panel can clone private repositories without the App and check which organizations let it read theirs (github.accountOrgs). Show userCode and open verificationUri, then poll github.devicePoll every intervalSeconds. Opt-in; the App stays the recommended way.",
         "tags": [
           "github"
         ],

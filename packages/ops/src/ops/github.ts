@@ -85,6 +85,28 @@ export const RepoWebhook = Type.Object({
   lastDeliveryAt: Type.Union([Timestamp, Type.Null()]),
 });
 
+/**
+ * One organization of the connected account and whether its token reads the
+ * organization's private repositories, from GET /user/memberships/orgs/<org>.
+ */
+export const AccountOrg = Type.Object({
+  login: Type.String(),
+  /**
+   * "allowed": the token reads its private repositories. "blocked": the
+   * organization restricts OAuth app access and has not approved this
+   * panel's OAuth App (only a device login can be blocked this way).
+   * "invited": the account has an invitation it has not accepted.
+   * "unknown": GitHub refused for another reason (message says why).
+   */
+  status: Type.Union([Type.Literal("allowed"), Type.Literal("blocked"), Type.Literal("invited"), Type.Literal("unknown")]),
+  /** The account's role, when GitHub says it; null for a blocked organization (GitHub hides it). */
+  role: Type.Union([Type.Literal("owner"), Type.Literal("member"), Type.Null()]),
+  /** GitHub's answer for an "unknown" status; null otherwise. */
+  message: Type.Union([Type.String(), Type.Null()]),
+});
+
+export const OrgName = Type.String({ minLength: 1, maxLength: 39, pattern: "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$" });
+
 export const DeviceFlowStatus = Type.Union([
   Type.Literal("pending"),
   Type.Literal("done"),
@@ -314,7 +336,7 @@ export const deviceStart = defineOp({
   kind: "mutation",
   summary: "Connect a GitHub account for private repos",
   description:
-    "Starts the GitHub device flow (like gh auth login) to get a token with the repo scope, so the panel can clone private repositories without the App. Show userCode and open verificationUri, then poll github.devicePoll every intervalSeconds. Opt-in; the App stays the recommended way.",
+    "Starts the GitHub device flow (like gh auth login) to get a token with the repo and read:org scopes, so the panel can clone private repositories without the App and check which organizations let it read theirs (github.accountOrgs). Show userCode and open verificationUri, then poll github.devicePoll every intervalSeconds. Opt-in; the App stays the recommended way.",
   input: Type.Object({}),
   output: Type.Object({
     flowId: Id,
@@ -340,6 +362,38 @@ export const devicePoll = defineOp({
     login: Type.Union([Type.String(), Type.Null()]),
     gitCredentialId: Type.Union([Id, Type.Null()]),
   }),
+  permission: permission.global("github.manage"),
+  mcp: false,
+  audit: true,
+});
+
+export const accountOrgs = defineOp({
+  id: "github.accountOrgs",
+  kind: "query",
+  summary: "List the connected account's organizations",
+  description:
+    "Lists the organizations of the connected GitHub account and whether its token reads their private repositories, asking GitHub each time (GET /user/memberships/orgs/<org>). GitHub leaves an organization that blocks this panel's OAuth App out of the account's organization list, so the list also takes the account's public memberships, the owners of repositories services read through the account, and organizations checked by name (github.checkAccountOrg). A blocked organization lets a device login in once an owner grants this panel's OAuth App at connectUrl (a member requests it there, and the request waits at github.com/organizations/<org>/settings/oauth_application_policy). needsReadOrg: the token lacks the read:org scope, so the list may miss organizations and the checks may fail; connect again (the device flow asks for it) or add it to the token. NOT_FOUND when no account is connected; UNAVAILABLE when GitHub does not answer or rate limits the token (details.reason rateLimited).",
+  input: Type.Object({}),
+  output: Type.Object({
+    orgs: Type.Array(AccountOrg),
+    /** GitHub's page for this panel's OAuth App, where an owner grants an organization and a member requests it; null for a pasted token. */
+    connectUrl: Type.Union([Type.String(), Type.Null()]),
+    needsReadOrg: Type.Boolean(),
+    checkedAt: Timestamp,
+  }),
+  permission: permission.global("github.manage"),
+  mcp: true,
+  audit: false,
+});
+
+export const checkAccountOrg = defineOp({
+  id: "github.checkAccountOrg",
+  kind: "mutation",
+  summary: "Check an organization for the connected account",
+  description:
+    "Checks one organization by name, for one GitHub leaves out of the account's list (it blocks this panel's OAuth App and the account's membership is private), and keeps it in github.accountOrgs from then on. NOT_FOUND (details.field org) when the account is not a member of it or there is no such organization.",
+  input: Type.Object({ org: OrgName }),
+  output: AccountOrg,
   permission: permission.global("github.manage"),
   mcp: false,
   audit: true,

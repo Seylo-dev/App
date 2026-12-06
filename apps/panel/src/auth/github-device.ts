@@ -2,7 +2,8 @@
 // App's public client id: no client secret ships with the panel, and it
 // works while the panel is still on a bare IP. Used for owner sign-up,
 // sign-in, linking a GitHub login and confirming it's you with it. The device code never leaves the
-// panel: the browser polls with an auth_challenges ticket instead.
+// panel: the browser polls with an auth_challenges ticket instead. The connected account's device
+// login (modules/github) uses the same OAuth App through githubEndpoints.
 //
 // Endpoints: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow
 

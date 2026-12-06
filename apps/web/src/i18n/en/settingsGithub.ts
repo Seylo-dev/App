@@ -82,10 +82,35 @@ export default {
     replaces:
       "The token takes over from @{login}'s connection once GitHub accepts it. Services that read their repository through the account keep working as long as the token can read those repositories; revoke the old one on github.com.",
   },
-  // Organizations that restrict OAuth app access, and how the App avoids it.
+  // The connected account's organizations: can its token read their private repositories?
+  // GitHub hides an organization that blocks this panel's OAuth App, so one can be checked by name.
   orgs: {
-    title: "Organization repositories",
-    body: "An organization that restricts OAuth app access hides its private repositories from a device login until an organization owner approves this panel's app at {url}. Organizations can also require approval for fine-grained tokens. The GitHub App installed on the organization needs neither.",
-    url: "github.com/organizations/<org>/settings/oauth_application_policy",
+    title: "Organizations",
+    description: "Whether @{login} can read each organization's private repositories here.",
+    checkAgain: "Check again",
+    checking: "Checking",
+    empty: "GitHub shows no organizations for @{login}.",
+    status: {
+      allowed: "Can read",
+      blocked: "Not approved",
+      invited: "Invitation pending",
+      unknown: "Refused",
+    },
+    roles: { owner: "Owner", member: "Member" },
+    connect: "Connect",
+    // {org} and {url} are filled in by the page.
+    blockedHint:
+      "This organization blocks apps it has not approved. On GitHub, an owner clicks Grant next to {org}. A member clicks Request, and the request waits for an owner at {url}. Then check again.",
+    policyUrl: "github.com/organizations/{org}/settings/oauth_application_policy",
+    acceptInvitation: "Accept on GitHub",
+    needsReadOrgDevice:
+      "This login is from before the panel asked for read:org, so GitHub may leave organizations out. Connect again to add it.",
+    needsReadOrgToken: "The token has no read:org scope, so GitHub may leave organizations out. Add it to the token on GitHub.",
+    connectAgain: "Connect again",
+    missing:
+      "Not listed? GitHub leaves out an organization that blocks this panel while your membership in it is private. Check it by name.",
+    name: "Organization name",
+    check: "Check",
+    checked: "{org} checked",
   },
 } as const;

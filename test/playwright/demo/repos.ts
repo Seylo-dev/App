@@ -2,8 +2,9 @@
 // the connected GitHub account (withAccount) and a GitLab connection with
 // their repositories (filtered by the query and paged like the panel),
 // branches per repository (NOT_FOUND for one the connection does not
-// hold), git.branches for a plain URL, and creating and connecting a new
-// app. Same world as service.ts; loosely typed like the rest of demo/.
+// hold), the account's organizations (acme lets it read, acme-labs blocks
+// the panel's OAuth App), git.branches for a plain URL, and creating and
+// connecting a new app. Same world as service.ts; loosely typed like the rest of demo/.
 
 import { DemoRefusal } from "./refusal";
 import { handlers as serviceHandlers, ids } from "./service";
@@ -60,6 +61,20 @@ export const gitlabConnection = {
  * answer github.installations with withAccount.
  */
 export const githubAccount = { id: "cred00000000000a", login: "dana" };
+
+/** GitHub's page for the panel's OAuth App, where an owner grants an organization and a member requests it. */
+export const oauthAppPage = "https://github.com/settings/connections/applications/Ov23liX9a5KSfuT6qsYI";
+
+/** github.accountOrgs: acme-labs blocks the panel's OAuth App (Connect), acme lets the account read it. */
+export const accountOrgs = () => ({
+  orgs: [
+    { login: "acme-labs", status: "blocked", role: null, message: null },
+    { login: "acme", status: "allowed", role: "owner", message: null },
+  ],
+  connectUrl: oauthAppPage,
+  needsReadOrg: false,
+  checkedAt: new Date().toISOString(),
+});
 
 /** What the account reads: its own repositories and one of acme's the App was not given. */
 export const accountRepos = [
@@ -148,6 +163,10 @@ export const handlers: Record<string, (input: Input) => unknown> = {
   // acme/shop-api has a Dockerfile at its root; the other demo repositories do not.
   "github.detectBuilder": (input) => ({ dockerfile: input.repo === "acme/shop-api" }),
   "github.repoWebhook": () => ({ configured: false, repo: null, url: null, created: false, error: null, lastDeliveryAt: null }),
+  "github.accountOrgs": accountOrgs,
+  "github.checkAccountOrg": (input) => {
+    throw new DemoRefusal(404, "NOT_FOUND", `@dana is not a member of ${input.org} on GitHub, or there is no such organization.`, { field: "org" });
+  },
   "gitProviders.list": () => ({ items: [gitlabConnection], hidden: false }),
   "gitProviders.repos": (input) => page(gitlabRepos, input),
   "gitProviders.branches": (input) => branches(gitlabRepos, input),
