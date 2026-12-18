@@ -4995,7 +4995,12 @@ check_46() {
   p46_reaches() { p46_in "$1" "nc -z -w 3 $2 $3"; }
   p46_out() { p46_in "$ca" "test -s /data/builds/out/$1.json"; }
   p46_fresh() { [ "$(p46_in "$ca" "cat /data/builds/heartbeat.json")" != "$1" ]; }
-  p46_logged() { [ "$(api logs.search "{\"serviceId\":\"$builder\",\"query\":\"built\",\"limit\":20}" | jq '.entries | length')" -ge 1 ]; }
+  # Not "$(api ... "{\"...\"}")": bash 3.2 (macOS) splits escaped quotes inside a quoted command substitution.
+  p46_logged() {
+    local n
+    n=$(api logs.search "{\"serviceId\":\"$builder\",\"query\":\"built\",\"limit\":20}" | jq '.entries | length') || return 1
+    [ "${n:-0}" -ge 1 ]
+  }
   for a in builder admin redis; do delete_service e2e-isolate "$a"; done
   pid=$(project_id e2e-isolate)
 
@@ -5073,6 +5078,8 @@ check_46() {
   expect "the files belong to 1000 on both sides" test "$(p46_in "$ca" "stat -c %u /data/builds/out/j1.json /data/builds/heartbeat.json" | sort -u)" = 1000
 
   # Rolling redeploy: a new container, still without a network, and the exchange goes on; logs come through.
+  # An unchanged image redeploy keeps its container (same spec): change a variable so it rolls.
+  api env.set "{\"serviceId\":\"$builder\",\"text\":\"BUILD_ROUND=2\"}" >/dev/null || bad "env.set on builder failed"
   out=$(api deployments.deploy "{\"serviceId\":\"$builder\"}") || bad "redeploying builder failed"
   dep2=$(printf '%s' "$out" | jq -r '.deployment.id // .id // empty')
   st=$(wait_deploy "$builder" 300 "$dep2")
