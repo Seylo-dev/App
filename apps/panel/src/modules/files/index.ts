@@ -8,7 +8,7 @@ import { files, OpError } from "@seylo/ops";
 import { ArchiveFormat, type FileInfo } from "@seylo/proto";
 import { and, eq } from "drizzle-orm";
 import { pickServiceNode, ticketsFor } from "../../agent-hub/relay";
-import { volumes } from "../../db/schema";
+import { services, volumes } from "../../db/schema";
 import { implement, type OpContext } from "../../ops/implement";
 import { defineModule } from "../module";
 import { type DownloadTicket, downloadPath, filesHttp, type UploadTicket, uploadPath } from "./http";
@@ -37,16 +37,40 @@ export function cleanPath(path: string | undefined): string {
   return trimmed === "." ? "" : trimmed;
 }
 
-/** The node to use and the agent's root for a request; checks the volume exists. */
-export function resolveRoot(ctx: Pick<OpContext, "db">, input: { serviceId: string; volume: string; nodeId?: string }) {
+/**
+ * The node to use and the agent's root for a request; checks the volume
+ * exists. A write (options.write) through a standalone service's read-only
+ * mount of another service's volume is refused (CONFLICT, reason readOnly):
+ * the service itself cannot write there, so neither can its Files.
+ */
+export function resolveRoot(
+  ctx: Pick<OpContext, "db">,
+  input: { serviceId: string; volume: string; nodeId?: string },
+  options: { write?: boolean } = {},
+) {
   const node = pickServiceNode(ctx.db, input.serviceId, input.nodeId);
   const volume = ctx.db
-    .select({ name: volumes.name, ownerServiceId: volumes.ownerServiceId })
+    .select({ name: volumes.name, ownerServiceId: volumes.ownerServiceId, readOnly: volumes.readOnly })
     .from(volumes)
     .where(and(eq(volumes.serviceId, input.serviceId), eq(volumes.name, input.volume), eq(volumes.kind, "volume")))
     .get();
   if (!volume) throw new OpError("NOT_FOUND", "This service has no volume with that name.", { field: "volume" });
-  // Shared compose volumes live in the owner member's folder.
+  const borrowed = volume.ownerServiceId !== null && volume.ownerServiceId !== input.serviceId;
+  if (options.write && borrowed && volume.readOnly) {
+    const service = ctx.db.select({ parentId: services.parentId }).from(services).where(eq(services.id, input.serviceId)).get();
+    const owner = ctx.db
+      .select({ name: services.name })
+      .from(services)
+      .where(eq(services.id, volume.ownerServiceId as string))
+      .get();
+    if (!service?.parentId)
+      throw new OpError(
+        "CONFLICT",
+        `This service mounts ${volume.name} read only from ${owner?.name ?? "another service"}. Change its files from ${owner?.name ?? "that service"}'s Files.`,
+        { field: "volume", reason: "readOnly" },
+      );
+  }
+  // Shared volumes (compose members, services sharing one) live in the owner's folder.
   return { node, root: { serviceId: volume.ownerServiceId ?? input.serviceId, volume: volume.name } };
 }
 
@@ -94,7 +118,7 @@ const readFile = implement(files.readFile, async (input, ctx) => {
 });
 
 const write = implement(files.write, async (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   const bytes = input.encoding === "base64" ? Buffer.from(input.content, "base64") : Buffer.from(input.content, "utf8");
   if (bytes.length > maxInline)
     throw new OpError("BAD_REQUEST", "The content is larger than 1 MiB. Upload the file instead.", { field: "content" });
@@ -111,25 +135,25 @@ const write = implement(files.write, async (input, ctx) => {
 });
 
 const mkdir = implement(files.mkdir, async (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   await ctx.agents.call(node.id, "fsMkdir", { root, path: cleanPath(input.path), parents: input.parents ?? true });
   return {};
 });
 
 const rename = implement(files.rename, async (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   await ctx.agents.call(node.id, "fsRename", { root, from: cleanPath(input.from), to: cleanPath(input.to) });
   return {};
 });
 
 const chmod = implement(files.chmod, async (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   await ctx.agents.call(node.id, "fsChmod", { root, path: cleanPath(input.path), mode: input.mode });
   return {};
 });
 
 const remove = implement(files.remove, async (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   const paths = input.paths.map(cleanPath);
   if (paths.includes("")) throw new OpError("BAD_REQUEST", "The volume root itself cannot be deleted.", { field: "paths" });
   await ctx.agents.call(node.id, "fsDelete", { root, paths });
@@ -137,7 +161,7 @@ const remove = implement(files.remove, async (input, ctx) => {
 });
 
 const archive = implement(files.archive, async (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   const res = await ctx.agents.call(
     node.id,
     "fsArchive",
@@ -153,7 +177,7 @@ const archive = implement(files.archive, async (input, ctx) => {
 });
 
 const extract = implement(files.extract, async (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   await ctx.agents.call(
     node.id,
     "fsExtract",
@@ -177,7 +201,7 @@ const downloadTicket = implement(files.downloadTicket, (input, ctx) => {
 });
 
 const uploadTicket = implement(files.uploadTicket, (input, ctx) => {
-  const { node, root } = resolveRoot(ctx, input);
+  const { node, root } = resolveRoot(ctx, input, { write: true });
   if (!ctx.agents.supports(node.id, "fsWrite"))
     throw new OpError("UNAVAILABLE", "The node is offline. Try again when it is back.", { reason: "offline" });
   const data: UploadTicket = {

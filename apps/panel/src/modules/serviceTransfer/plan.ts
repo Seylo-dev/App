@@ -880,13 +880,15 @@ export function planImport(ctx: OpContext, row: ImportRow, opened: Opened, choic
   if (doc.deployTrigger && !can("services.update")) noPermission("The deploy trigger URL", "services.update");
 
   // A service without a network (0.2.30): nothing reaches it, and its node must be able to run it so. An export of
-  // one has no ports, domains or tunnel; a file that says otherwise is refused rather than imported half isolated.
+  // one has no ports, domains, tunnel or TCP/HTTP check; a file that says otherwise is refused rather than imported
+  // half isolated.
   if (spec.network === "none") {
     const reachable = [
       !isolatableKinds.has(doc.kind) ? `is a ${doc.kind} service` : null,
       spec.ports.length > 0 ? "has ports" : null,
       domainInserts.length > 0 || doc.domains.length > 0 ? "has domains" : null,
       doc.tunnel ? "has a Cloudflare tunnel" : null,
+      spec.healthCheck?.probe.type === "tcp" || spec.healthCheck?.probe.type === "http" ? "has a TCP or HTTP health check" : null,
     ].filter((x): x is string => x !== null);
     if (reachable.length > 0)
       blockers.push({

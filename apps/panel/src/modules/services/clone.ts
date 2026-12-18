@@ -33,6 +33,7 @@ import { github as githubOps, gitProviders as gitProviderOps, OpError, services 
 import type { Static } from "@sinclair/typebox";
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { userOf } from "../../auth/principal";
+import type { PanelDb } from "../../db/client";
 import {
   type DomainMiddlewares,
   domains,
@@ -245,6 +246,16 @@ function planClone(ctx: OpContext, svc: ServiceRow, input: { projectId?: string;
 }
 
 /** The owner's name when the source mounts this volume from another service (the clone gets its own). */
+/** The service whose folder holds a volume of serviceId: itself, or the service it mounts it from. */
+function folderOwner(db: PanelDb, serviceId: string, name: string): string {
+  const row = db
+    .select({ ownerServiceId: volumes.ownerServiceId })
+    .from(volumes)
+    .where(and(eq(volumes.serviceId, serviceId), eq(volumes.name, name), eq(volumes.kind, "volume")))
+    .get();
+  return row?.ownerServiceId ?? serviceId;
+}
+
 function sharedFrom(ctx: Pick<OpContext, "db">, v: typeof volumes.$inferSelect): string | null {
   if (!v.ownerServiceId || v.ownerServiceId === v.serviceId) return null;
   return ctx.db.select({ name: services.name }).from(services).where(eq(services.id, v.ownerServiceId)).get()?.name ?? null;
@@ -646,7 +657,10 @@ export const cloneDataJob = defineJob<{ copyId: string }>({
       let total = 0;
       for (const volume of row.volumes) {
         if (ended()) return;
-        total += await relayVolume(deps, { serviceId: source.id, volume, from: row.fromNodeId, to: row.toNodeId, toServiceId: clone.id });
+        // A volume the source mounts from another service is read from that
+        // service's folder, whatever the node's last desired state says.
+        const from = folderOwner(deps.db, source.id, volume);
+        total += await relayVolume(deps, { serviceId: from, volume, from: row.fromNodeId, to: row.toNodeId, toServiceId: clone.id });
         save({ bytesCopied: total });
       }
       save({ status: "done", bytesCopied: total, finishedAt: new Date() });

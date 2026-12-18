@@ -28,6 +28,7 @@ import { gitCaller, gitHostForMove, recordGitHostForMove } from "../git/targets"
 import { invitesNaming, moveImpact, needsConfirm } from "./impact";
 import { actorOf, publishService } from "./ops";
 import { loadService, type ServiceRow } from "./rows";
+import { sharedVolumeBlock } from "./shared-volumes";
 import { readSpec } from "./spec";
 
 /** NOT_FOUND for a missing project; FORBIDDEN without services.create there. */
@@ -103,6 +104,10 @@ export const moveProject = implement(serviceOps.moveProject, async (input, ctx) 
     : undefined;
   const switches = !svc.stopped && live?.imageRef != null;
   const removedInvites = invitesNaming(ctx, svc.id);
+
+  // A volume may have been shared while the git host was looked up: check again, with nothing awaited from here on.
+  const shared = sharedVolumeBlock(ctx.db, svc.id, "project");
+  if (shared) throw new OpError("CONFLICT", shared, { reason: "sharedVolume" });
 
   const result = ctx.db.transaction((tx) => {
     const removedGrants = tx

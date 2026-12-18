@@ -22,7 +22,7 @@ import { assertNameFree, assertNode, insertService, writeSpec } from "./insert";
 import { assertHasNetwork, assertNodesIsolate, checkIsolation, liveNetworkOf, networkOf } from "./network";
 import { followMainPort, mainPortChange } from "./port-move";
 import { entryNodeOf, loadService, nameKey, projectServiceRows, type ServiceRow, toDetail, toSummaries, volumesOf } from "./rows";
-import { checkShareAccess, checkSharedMounts, checkVolumeChange, volumeChoices as listVolumeChoices } from "./shared-volumes";
+import { checkShareAccess, checkSharedMounts, checkVolumeChange, volumeChoices as listVolumeChoices, newShares } from "./shared-volumes";
 import { assertSourceAllowed } from "./source-guard";
 import { defaultBuild, readSpec, restartDelaySeconds, type ServiceSpecJson } from "./spec";
 
@@ -332,6 +332,11 @@ const setVolumes = implement(
       assertNoMoveCopy(ctx.db, owner);
       assertNoTransfer(ctx.db, owner);
     }
+    // A clone's copy, an import or a restore empties the folder it fills: never mount a folder
+    // that is being filled, nor turn a service that is being filled into one sharing another's.
+    const shares = newShares(ctx.db, row.id, input.volumes);
+    if (shares.length > 0)
+      for (const id of new Set([row.id, ...shares.map((s) => s.v.ownerServiceId)])) assertNoActiveCopy(ctx.db, id, { anySource: true });
     ctx.db.transaction((tx) => {
       const existing = tx
         .select()
@@ -397,6 +402,11 @@ const setNetwork = implement(
     return { network: networkOf(next), liveNetwork: liveNetworkOf(ctx.db, next) };
   },
   {
+    // Giving a service that was kept off the network one back is a person's call: a model's waits for approval.
+    modelApproval: (input, check) => {
+      const row = check.db.select().from(services).where(eq(services.id, input.serviceId)).get();
+      return row !== undefined && input.network === "project" && networkOf(row) === "none";
+    },
     precheck: (input, check) => {
       const row = check.db.select().from(services).where(eq(services.id, input.serviceId)).get();
       if (row && input.network === "none" && networkOf(row) !== "none") checkIsolation(check.db, check.agents, row);

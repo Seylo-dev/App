@@ -4,12 +4,12 @@
 // or delete data another service still uses.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { backups as backupOps, services as serviceOps } from "@seylo/ops";
+import { backups as backupOps, files as filesOps, services as serviceOps } from "@seylo/ops";
 import { and, eq } from "drizzle-orm";
 import { grants, volumes } from "../src/db/schema";
 import { compileDesiredState } from "../src/desired";
 import { callOp, createUser, grant, type TestPanel, testPanel } from "./helpers";
-import { seedNode, seedProject, seedService } from "./seed-helpers";
+import { fakeAgent, seedNode, seedProject, seedService } from "./seed-helpers";
 
 let panel: TestPanel;
 let cookie: string;
@@ -39,7 +39,11 @@ beforeEach(async () => {
 });
 afterEach(() => panel.close());
 
-async function mount(serviceId = builder, volume = share(), as = cookie) {
+async function mount(
+  serviceId = builder,
+  volume: { name: string; mountPath: string; readOnly?: boolean; ownerServiceId?: string } = share(),
+  as = cookie,
+) {
   return callOp(panel, serviceOps.setVolumes, { serviceId, volumes: [volume] }, { cookie: as });
 }
 
@@ -191,5 +195,80 @@ describe("what could lose data", () => {
     expect(clone.body.error).toBeUndefined();
     const rows = panel.deps.db.select().from(volumes).where(eq(volumes.serviceId, clone.body.service.id)).all();
     expect(rows).toMatchObject([{ name: "builds", mountPath: "/data/builds", ownerServiceId: null }]);
+  });
+});
+
+describe("review: what else could change the owner's data", () => {
+  test("turning a read-only mount read-write needs services.update on the owner again", async () => {
+    expect((await mount(builder, share(true))).status).toBe(200);
+    const member = await createUser(panel, "member");
+    grant(panel, member.user.id, "service", builder, ["services.view", "services.update"]);
+    grant(panel, member.user.id, "service", admin, ["services.view"]);
+    // Moving the mount stays the borrower's business; writing into the owner's folder does not.
+    const moved = await mount(builder, { ...share(true), mountPath: "/jobs" }, member.cookie);
+    expect(moved.status).toBe(200);
+    const flipped = await mount(builder, { ...share(false), mountPath: "/jobs" }, member.cookie);
+    expect(flipped.body.error).toMatchObject({ code: "FORBIDDEN", details: { reason: "access" } });
+    const row = panel.deps.db.select().from(volumes).where(eq(volumes.serviceId, builder)).get();
+    expect(row?.readOnly).toBe(true);
+  });
+
+  test("Files writes nothing through a read-only mount, and still reads", async () => {
+    expect((await mount(builder, share(true))).status).toBe(200);
+    const write = await callOp(
+      panel,
+      filesOps.write,
+      { serviceId: builder, volume: "builds", path: "in/x.json", content: "{}", encoding: "utf8" },
+      { cookie },
+    );
+    expect(write.body.error).toMatchObject({ code: "CONFLICT", details: { reason: "readOnly" } });
+    expect(write.body.error.message).toContain("from admin");
+    const chmod = await callOp(panel, filesOps.chmod, { serviceId: builder, volume: "builds", path: "", mode: 0o777 }, { cookie });
+    expect(chmod.body.error).toMatchObject({ code: "CONFLICT", details: { reason: "readOnly" } });
+  });
+
+  test("a folder that is being filled by a clone's copy is never mounted, nor a clone being filled turned into a borrower", async () => {
+    fakeAgent(panel, nodeA, {}, ["exportVolume", "importVolume"]);
+    const copied = await callOp(panel, serviceOps.clone, { serviceId: admin, projectId, nodeId: nodeA, data: "copy" }, { cookie });
+    expect(copied.body.error).toBeUndefined();
+    expect(copied.body.dataCopy).toMatchObject({ status: "queued", volumes: ["builds"] });
+    const clone = copied.body.service.id as string;
+    // Its own volume is about to be emptied and filled: no one mounts it meanwhile.
+    const intoClone = await mount(builder, { name: "builds", mountPath: "/data/builds", ownerServiceId: clone, readOnly: false });
+    expect(intoClone.body.error).toMatchObject({ code: "CONFLICT", details: { reason: "copying" } });
+    // Nor does the clone drop its volume and mount admin's, which the copy would then empty.
+    expect((await mount(clone, { name: "other", mountPath: "/other", readOnly: false })).status).toBe(200);
+    const swapped = await callOp(
+      panel,
+      serviceOps.setVolumes,
+      { serviceId: clone, volumes: [{ name: "builds", mountPath: "/data/builds", ownerServiceId: admin, readOnly: false }] },
+      { cookie },
+    );
+    expect(swapped.body.error).toMatchObject({ code: "CONFLICT", details: { reason: "copying" } });
+  });
+
+  test("an owner that was never deployed is deployed first", async () => {
+    const fresh = seedService(panel, { projectId, name: "fresh", nodeIds: [nodeA] }).id;
+    expect((await mount(fresh, { name: "out", mountPath: "/out", readOnly: false })).status).toBe(200);
+    const refused = await mount(builder, { name: "out", mountPath: "/out", ownerServiceId: fresh, readOnly: false });
+    expect(refused.body.error).toMatchObject({ code: "CONFLICT", details: { reason: "notDeployed" } });
+    const choices = await callOp(panel, serviceOps.volumeChoices, { serviceId: builder }, { cookie });
+    expect((choices.body.choices as { ownerName: string; blockedBy: string | null }[]).find((c) => c.ownerName === "fresh")).toMatchObject({
+      blockedBy: "notDeployed",
+    });
+  });
+
+  test("volumeChoices calls a name already mounted from another service taken", async () => {
+    const other = seedService(panel, { projectId, name: "other", nodeIds: [nodeA], deployed: true }).id;
+    expect((await mount(other, { name: "builds", mountPath: "/b", readOnly: false })).status).toBe(200);
+    expect((await mount()).status).toBe(200);
+    const choices = await callOp(panel, serviceOps.volumeChoices, { serviceId: builder }, { cookie });
+    expect(choices.body.choices).toMatchObject([
+      { ownerName: "admin", name: "builds", mounted: true, blockedBy: null },
+      { ownerName: "other", name: "builds", mounted: false, blockedBy: "nameTaken" },
+    ]);
+    const swap = await mount(builder, { name: "builds", mountPath: "/data/builds", ownerServiceId: other, readOnly: false });
+    expect(swap.body.error).toMatchObject({ code: "CONFLICT", details: { reason: "sharedVolume" } });
+    expect(swap.body.error.message).toContain("then mount the other one");
   });
 });

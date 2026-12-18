@@ -16,20 +16,26 @@ import { eq } from "drizzle-orm";
 import { deployments, nodes, services } from "../src/db/schema";
 import { compileDesiredState } from "../src/desired";
 import { fingerprint, memberSpec, planStack } from "../src/modules/compose/plan";
+import { resolveBuild } from "../src/modules/deployments/source";
 import { buildEnvGraph } from "../src/modules/env/graph";
-import { networkNoneCapability } from "../src/modules/services/network";
+import { writeServiceEnv } from "../src/modules/env/store";
+import { networkNoneCapability, networkOf } from "../src/modules/services/network";
+import { loadService } from "../src/modules/services/rows";
 import { defaultSpec, readRunSettings, readSpec, runSettingsOf } from "../src/modules/services/spec";
-import { callOp, createUser, type TestPanel, testPanel } from "./helpers";
+import { callOp, createApiKey, createUser, type TestPanel, testPanel } from "./helpers";
 import { fakeAgent, seedNode, seedProject, seedService } from "./seed-helpers";
 
 let panel: TestPanel;
 let cookie: string;
+let ownerId: string;
 let nodeId: string;
 let projectId: string;
 
 beforeEach(async () => {
   panel = testPanel();
-  cookie = (await createUser(panel, "owner")).cookie;
+  const owner = await createUser(panel, "owner");
+  cookie = owner.cookie;
+  ownerId = owner.user.id;
   nodeId = seedNode(panel, { name: "a" }).id;
   projectId = seedProject(panel, "studio").id;
 });
@@ -58,6 +64,20 @@ async function isolated(name = "builder") {
 }
 
 describe("services.setNetwork", () => {
+  test("a model turns the network off as usual, and back on only once a person approves", async () => {
+    fakeAgent(panel, nodeId, {}, [], [networkNoneCapability]);
+    const id = seedService(panel, { projectId, name: "builder", ports: [], nodeIds: [nodeId], deployed: true }).id;
+    const mcp = createApiKey(panel, ownerId, { kind: "mcp" });
+    const off = await callOp(panel, serviceOps.setNetwork, { serviceId: id, network: "none" }, { bearer: mcp });
+    expect(off.status).toBe(200);
+    const on = await callOp(panel, serviceOps.setNetwork, { serviceId: id, network: "project" }, { bearer: mcp });
+    expect(on.status).toBe(403);
+    expect(on.body.error.code).toBe("APPROVAL_REQUIRED");
+    expect(networkOf(panel.deps.db.select().from(services).where(eq(services.id, id)).get() as never)).toBe("none");
+    // A person does it at once.
+    expect((await callOp(panel, serviceOps.setNetwork, { serviceId: id, network: "project" }, { cookie })).status).toBe(200);
+  });
+
   test("refuses while something reaches the service, and on an agent that cannot isolate it", async () => {
     const web = seedService(panel, { projectId, name: "web", ports: [3000], nodeIds: [nodeId] }).id;
     const busy = await callOp(panel, serviceOps.setNetwork, { serviceId: web, network: "none" }, { cookie });
@@ -161,7 +181,7 @@ describe("what the node gets", () => {
     expect(spec?.stopped).toBe(true);
   });
 
-  test("a TCP check that got past the ops sends it stopped, never on the last spec the agent took", async () => {
+  test("a TCP check that got past the ops sends it stopped and without the check, which the agent takes", async () => {
     fakeAgent(panel, nodeId, {}, [], [networkNoneCapability]);
     const id = await isolated();
     const deployment = panel.deps.db.select().from(deployments).where(eq(deployments.serviceId, id)).get();
@@ -177,6 +197,8 @@ describe("what the node gets", () => {
     const spec = compile().services.find((s) => s.id === id);
     expect(spec?.container?.network).toBe(NetworkMode.NONE);
     expect(spec?.stopped).toBe(true);
+    // The agent refuses a TCP or HTTP probe without a network even on a stopped spec, and would keep the last.
+    expect(spec?.healthCheck).toBeUndefined();
   });
 
   test("a deploy from before 0.2.30 reads as the project network, how it ran", () => {
@@ -220,5 +242,32 @@ describe("compose network_mode: none", () => {
     const isolatedSpec = { ...spec, network: "none" as const };
     expect(fingerprint(spec, "", [])).not.toBe(fingerprint(isolatedSpec, "", []));
     expect(fingerprint(spec, "", [])).not.toContain("network");
+  });
+});
+
+describe("builds", () => {
+  test("a service without a network gets none of its variables in its build, which has the build node's network", async () => {
+    fakeAgent(panel, nodeId, {}, [], [networkNoneCapability]);
+    const id = seedService(panel, { projectId, name: "builder", ports: [], nodeIds: [nodeId], deployed: true }).id;
+    const seeded = loadService(panel.deps.db, id);
+    const built = { ...readSpec(seeded.spec), source: { type: "upload" as const, fileName: "builder.tar.gz" } };
+    panel.deps.db.update(services).set({ spec: built }).where(eq(services.id, id)).run();
+    // A fake key, joined at runtime so secret scanners don't flag the fixture.
+    writeServiceEnv(panel.deps.db, panel.deps.secrets, id, `SIGNING_KEY=${["-----BEGIN", "fake"].join(" ")}\nMODE=release\n`, null);
+    const build = async () => {
+      const service = loadService(panel.deps.db, id);
+      const resolved = await resolveBuild(panel.deps, {
+        service,
+        spec: readSpec(service.spec),
+        buildId: "b1",
+        generation: 1,
+        commitSha: null,
+        uploadId: "u1",
+      });
+      return resolved.request.env.map((v) => v.name);
+    };
+    expect(await build()).toEqual(["SIGNING_KEY", "MODE"]);
+    expect((await callOp(panel, serviceOps.setNetwork, { serviceId: id, network: "none" }, { cookie })).status).toBe(200);
+    expect(await build()).toEqual([]);
   });
 });

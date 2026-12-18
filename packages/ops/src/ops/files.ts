@@ -75,7 +75,8 @@ export const write = defineOp({
   id: "files.write",
   kind: "mutation",
   summary: "Write a file",
-  description: "Creates or replaces a file with the given content (up to 1 MiB). Existing files keep their mode.",
+  description:
+    "Creates or replaces a file with the given content (up to 1 MiB). Existing files keep their mode. On a volume the service mounts read only from another service, this and every other change (mkdir, rename, chmod, delete, archive, extract, upload) is refused (CONFLICT, reason readOnly): change the files from the owner.",
   input: Type.Object({
     ...root,
     path: FilePath,

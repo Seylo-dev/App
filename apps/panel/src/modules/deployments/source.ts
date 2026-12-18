@@ -88,7 +88,9 @@ export async function resolveBuild(
     imageReference: imageReference(service.id, input.generation),
     // The service's variables at build time (frameworks bake some in); secret ones become BuildKit
     // secrets with Railpack and Dockerfile builds (Nixpacks bakes them into the image, see CONTRACTS).
-    env: buildEnv(deps, service.id),
+    // A service without a network gets none: its build runs with the build node's network, and a
+    // step of it (an install script) could send a key it keeps away from the network elsewhere.
+    env: spec.network === "none" ? [] : buildEnv(deps, service.id),
     // Railpack/Nixpacks overrides; empty keeps what the builder detects.
     installCommand: spec.build.installCommand,
     buildCommand: spec.build.buildCommand,

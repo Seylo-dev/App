@@ -43097,7 +43097,7 @@
       "post": {
         "operationId": "files.write",
         "summary": "Write a file",
-        "description": "Creates or replaces a file with the given content (up to 1 MiB). Existing files keep their mode.",
+        "description": "Creates or replaces a file with the given content (up to 1 MiB). Existing files keep their mode. On a volume the service mounts read only from another service, this and every other change (mkdir, rename, chmod, delete, archive, extract, upload) is refused (CONFLICT, reason readOnly): change the files from the owner.",
         "tags": [
           "files"
         ],
@@ -80154,7 +80154,7 @@
       "post": {
         "operationId": "services.setNetwork",
         "summary": "Turn a service's network on or off",
-        "description": "Sets a service's network: project (default) or none (docker --network none). With none the service has only a loopback interface: it cannot reach other services of the project, the node or the internet, and nothing can reach it; its host name, INTERNAL_URL and INTERNAL_HOST mean nothing. Use it for workers that must not talk to anyone, such as a build worker that only exchanges files with another service through a shared volume. Turning it on is refused (CONFLICT, reason inUse, details.blockers the comma-separated NetworkBlock values; the message says what to remove) while the service has domains, ports, IP:port access (first-run or timed), a Cloudflare tunnel, pull request previews or a TCP or HTTP health check (use a command check, the image's HEALTHCHECK, or none: the process running), for databases, Boxes, compose stacks and the panel (reason kind; compose members follow network_mode: none in their file), and while a node of the service runs an agent too old for it (reason agentTooOld). Applies on the next deploy, like other container settings: until then the running version keeps its network (liveNetwork). Added in 0.2.30.",
+        "description": "Sets a service's network: project (default) or none (docker --network none). With none the service has only a loopback interface: it cannot reach other services of the project, the node or the internet, and nothing can reach it; its host name, INTERNAL_URL and INTERNAL_HOST mean nothing. Use it for workers that must not talk to anyone, such as a build worker that only exchanges files with another service through a shared volume. Turning it on is refused (CONFLICT, reason inUse, details.blockers the comma-separated NetworkBlock values; the message says what to remove) while the service has domains, ports, IP:port access (first-run or timed), a Cloudflare tunnel, pull request previews or a TCP or HTTP health check (use a command check, the image's HEALTHCHECK, or none: the process running), for databases, Boxes, compose stacks and the panel (reason kind; compose members follow network_mode: none in their file), and while a node of the service runs an agent too old for it (reason agentTooOld). Applies on the next deploy, like other container settings: until then the running version keeps its network (liveNetwork). Model callers (MCP, AI) need a person's approval to turn the network back on (APPROVAL_REQUIRED; MCP tokens skip it while Ask before destructive actions is off); turning it off runs as usual. A service without a network gets none of its variables in its builds, since a build runs with the build node's network. Added in 0.2.30.",
         "tags": [
           "services"
         ],
@@ -82642,7 +82642,7 @@
       "post": {
         "operationId": "services.setVolumes",
         "summary": "Set a service's volumes",
-        "description": "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node. A volume with ownerServiceId is another service's volume mounted here too (a shared folder, for example a job folder two services exchange files through): name is that service's volume, mountPath is where this service sees it, and readOnly mounts it read only. The owner must be an app or cron service in the same project on the same node (both on one node only), and you need services.update on it; its data, backups and Files stay the owner's, and Shared with lists both sides. Removing a shared mount here never touches the data. Refused (CONFLICT, reason sharedVolume) to leave out a volume of this service that another service still mounts, and to turn a volume of the same name from own to shared or back in one call (remove it first). services.volumeChoices lists the volumes this service can mount. Both services run as their own image's user: when the two images run as different users, give both the same User (services.update container.user, for example 1000:1000) so files one writes are writable for the other.",
+        "description": "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node. A volume with ownerServiceId is another service's volume mounted here too (a shared folder, for example a job folder two services exchange files through): name is that service's volume, mountPath is where this service sees it, and readOnly mounts it read only. The owner must be an app or cron service in the same project on the same node (both on one node only), deployed at least once, and you need services.update on it (also to turn a read-only mount read-write); its data, backups and Files stay the owner's, and Shared with lists both sides. Removing a shared mount here never touches the data. A new shared mount is refused (CONFLICT, reason copying, importing or exporting) while either service's data is being copied, imported or exported. Files writes through a read-only shared mount are refused (CONFLICT, reason readOnly). Refused (CONFLICT, reason sharedVolume) to leave out a volume of this service that another service still mounts, and to turn a volume of the same name from own to shared or back in one call (remove it first). services.volumeChoices lists the volumes this service can mount. Both services run as their own image's user: when the two images run as different users, give both the same User (services.update container.user, for example 1000:1000) so files one writes are writable for the other.",
         "tags": [
           "services"
         ],
@@ -85158,6 +85158,10 @@
                               },
                               {
                                 "const": "nameTaken",
+                                "type": "string"
+                              },
+                              {
+                                "const": "notDeployed",
                                 "type": "string"
                               },
                               {

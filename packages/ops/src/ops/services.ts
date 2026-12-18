@@ -678,7 +678,7 @@ export const setVolumes = defineOp({
   kind: "destructive",
   summary: "Set a service's volumes",
   description:
-    "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node. A volume with ownerServiceId is another service's volume mounted here too (a shared folder, for example a job folder two services exchange files through): name is that service's volume, mountPath is where this service sees it, and readOnly mounts it read only. The owner must be an app or cron service in the same project on the same node (both on one node only), and you need services.update on it; its data, backups and Files stay the owner's, and Shared with lists both sides. Removing a shared mount here never touches the data. Refused (CONFLICT, reason sharedVolume) to leave out a volume of this service that another service still mounts, and to turn a volume of the same name from own to shared or back in one call (remove it first). services.volumeChoices lists the volumes this service can mount. Both services run as their own image's user: when the two images run as different users, give both the same User (services.update container.user, for example 1000:1000) so files one writes are writable for the other.",
+    "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node. A volume with ownerServiceId is another service's volume mounted here too (a shared folder, for example a job folder two services exchange files through): name is that service's volume, mountPath is where this service sees it, and readOnly mounts it read only. The owner must be an app or cron service in the same project on the same node (both on one node only), deployed at least once, and you need services.update on it (also to turn a read-only mount read-write); its data, backups and Files stay the owner's, and Shared with lists both sides. Removing a shared mount here never touches the data. A new shared mount is refused (CONFLICT, reason copying, importing or exporting) while either service's data is being copied, imported or exported. Files writes through a read-only shared mount are refused (CONFLICT, reason readOnly). Refused (CONFLICT, reason sharedVolume) to leave out a volume of this service that another service still mounts, and to turn a volume of the same name from own to shared or back in one call (remove it first). services.volumeChoices lists the volumes this service can mount. Both services run as their own image's user: when the two images run as different users, give both the same User (services.update container.user, for example 1000:1000) so files one writes are writable for the other.",
   input: Type.Object({
     serviceId: Id,
     volumes: Type.Array(
@@ -714,7 +714,9 @@ export const VolumeChoice = Type.Object({
    * placements: either runs on more than one node; access: you lack
    * services.update on the owner; kind: the owner is not an app or cron
    * service (or is a compose member or pull request preview); nameTaken:
-   * this service has its own volume of that name.
+   * this service has a volume of that name already (its own, or one mounted
+   * from another service); notDeployed: the owner has never been deployed
+   * (deploy it first).
    */
   blockedBy: Type.Union([
     Type.Literal("otherNode"),
@@ -722,6 +724,7 @@ export const VolumeChoice = Type.Object({
     Type.Literal("access"),
     Type.Literal("kind"),
     Type.Literal("nameTaken"),
+    Type.Literal("notDeployed"),
     Type.Null(),
   ]),
 });
@@ -761,10 +764,12 @@ export const setNetwork = defineOp({
   kind: "mutation",
   summary: "Turn a service's network on or off",
   description:
-    "Sets a service's network: project (default) or none (docker --network none). With none the service has only a loopback interface: it cannot reach other services of the project, the node or the internet, and nothing can reach it; its host name, INTERNAL_URL and INTERNAL_HOST mean nothing. Use it for workers that must not talk to anyone, such as a build worker that only exchanges files with another service through a shared volume. Turning it on is refused (CONFLICT, reason inUse, details.blockers the comma-separated NetworkBlock values; the message says what to remove) while the service has domains, ports, IP:port access (first-run or timed), a Cloudflare tunnel, pull request previews or a TCP or HTTP health check (use a command check, the image's HEALTHCHECK, or none: the process running), for databases, Boxes, compose stacks and the panel (reason kind; compose members follow network_mode: none in their file), and while a node of the service runs an agent too old for it (reason agentTooOld). Applies on the next deploy, like other container settings: until then the running version keeps its network (liveNetwork). Added in 0.2.30.",
+    "Sets a service's network: project (default) or none (docker --network none). With none the service has only a loopback interface: it cannot reach other services of the project, the node or the internet, and nothing can reach it; its host name, INTERNAL_URL and INTERNAL_HOST mean nothing. Use it for workers that must not talk to anyone, such as a build worker that only exchanges files with another service through a shared volume. Turning it on is refused (CONFLICT, reason inUse, details.blockers the comma-separated NetworkBlock values; the message says what to remove) while the service has domains, ports, IP:port access (first-run or timed), a Cloudflare tunnel, pull request previews or a TCP or HTTP health check (use a command check, the image's HEALTHCHECK, or none: the process running), for databases, Boxes, compose stacks and the panel (reason kind; compose members follow network_mode: none in their file), and while a node of the service runs an agent too old for it (reason agentTooOld). Applies on the next deploy, like other container settings: until then the running version keeps its network (liveNetwork). Model callers (MCP, AI) need a person's approval to turn the network back on (APPROVAL_REQUIRED; MCP tokens skip it while Ask before destructive actions is off); turning it off runs as usual. A service without a network gets none of its variables in its builds, since a build runs with the build node's network. Added in 0.2.30.",
   input: Type.Object({ serviceId: Id, network: NetworkMode }),
   output: Type.Object({ network: NetworkMode, liveNetwork: Type.Union([NetworkMode, Type.Null()]) }),
   permission: permission.service("services.update", serviceScope),
+  // Turning the network back on: modules/services/ops.ts setNetwork modelApproval.
+  modelApproval: "conditional",
   mcp: true,
   audit: true,
 });

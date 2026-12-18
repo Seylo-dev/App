@@ -173,17 +173,17 @@ export function shareBlock(
   borrower: ServiceRow,
   owner: ServiceRow,
   name: string,
-  ownVolumeNames: ReadonlySet<string>,
+  usedNames: ReadonlySet<string>,
 ): { blockedBy: NonNullable<Choice["blockedBy"]>; message: string } | null {
   if (owner.id === borrower.id) return { blockedBy: "kind", message: "A service cannot mount its own volume twice." };
   if (owner.projectId !== borrower.projectId)
     return { blockedBy: "kind", message: `${owner.name} is in another project; services share volumes inside one project.` };
   const kind = kindBlock(owner) ?? kindBlock(borrower);
   if (kind) return { blockedBy: "kind", message: kind };
-  if (ownVolumeNames.has(name))
+  if (usedNames.has(name))
     return {
       blockedBy: "nameTaken",
-      message: `${borrower.name} has a volume of its own named ${name}. Remove or rename it first; two mounts of one service cannot share a name.`,
+      message: `${borrower.name} already has a volume named ${name}. Remove or unmount it first; two mounts of one service cannot share a name.`,
     };
   const ownerNodes = placementsOf(db, owner.id);
   const borrowerNodes = placementsOf(db, borrower.id);
@@ -197,6 +197,10 @@ export function shareBlock(
       blockedBy: "otherNode",
       message: `${borrower.name} and ${owner.name} run on different nodes, and a volume lives on one node. Move ${borrower.name} to ${owner.name}'s node first.`,
     };
+  // Until its first deploy the node does not know the owner, so its folder would count as left over once
+  // nothing mounts it, and a cleanup of orphaned service data could delete what the other service wrote there.
+  if (!owner.targetDeploymentId && !owner.stopped)
+    return { blockedBy: "notDeployed", message: `${owner.name} has not been deployed yet. Deploy it first, then mount its volume.` };
   return null;
 }
 
@@ -216,32 +220,39 @@ function ownVolume(db: PanelDb, ownerId: string, name: string) {
     .get();
 }
 
-/** Shared mounts of a setVolumes call the service does not have yet (an unchanged one was checked when it was added). */
-function newShares(
+/**
+ * Shared mounts of a setVolumes call the service does not have yet (an
+ * unchanged one was checked when it was added); with writable, also one
+ * that goes from read only to read-write, which needs the owner's
+ * permission again.
+ */
+export function newShares(
   db: PanelDb,
   borrowerId: string,
   wanted: readonly VolumeInput[],
+  options: { writable?: boolean } = {},
 ): { v: VolumeInput & { ownerServiceId: string }; index: number }[] {
   const existing = db
-    .select({ name: volumes.name, ownerId: volumes.ownerServiceId })
+    .select({ name: volumes.name, ownerId: volumes.ownerServiceId, readOnly: volumes.readOnly })
     .from(volumes)
     .where(and(eq(volumes.serviceId, borrowerId), eq(volumes.kind, "volume"), isNotNull(volumes.ownerServiceId)))
     .all();
-  return wanted.flatMap((v, index) =>
-    v.ownerServiceId && !existing.some((e) => e.name === v.name && e.ownerId === v.ownerServiceId)
-      ? [{ v: v as VolumeInput & { ownerServiceId: string }, index }]
-      : [],
-  );
+  return wanted.flatMap((v, index) => {
+    if (!v.ownerServiceId) return [];
+    const had = existing.find((e) => e.name === v.name && e.ownerId === v.ownerServiceId);
+    const isNew = !had || (options.writable === true && had.readOnly && !(v.readOnly ?? false));
+    return isNew ? [{ v: v as VolumeInput & { ownerServiceId: string }, index }] : [];
+  });
 }
 
 /**
  * The guard of setVolumes: mounting another service's volume lets this one
- * read and change its data, so each new shared mount needs services.update
- * on its owner (FORBIDDEN). Run for the requester, also when a model's call
- * waits for approval.
+ * read and change its data, so each new shared mount, and one turned from
+ * read only to read-write, needs services.update on its owner (FORBIDDEN).
+ * Run for the requester, also when a model's call waits for approval.
  */
 export function checkShareAccess(db: PanelDb, borrowerId: string, wanted: readonly VolumeInput[], access: Access): void {
-  for (const { v, index } of newShares(db, borrowerId, wanted)) {
+  for (const { v, index } of newShares(db, borrowerId, wanted, { writable: true })) {
     const owner = db.select({ id: services.id, name: services.name }).from(services).where(eq(services.id, v.ownerServiceId)).get();
     if (!owner) continue;
     const denied = shareAccessBlock(access, owner.id, owner.name);
@@ -300,7 +311,9 @@ export function checkVolumeChange(db: PanelDb, serviceId: string, wanted: readon
       throw new OpError(
         "CONFLICT",
         e.ownerServiceId
-          ? `${e.name} is mounted from another service. Unmount it first, then add a volume of this service's own.`
+          ? next.ownerServiceId
+            ? `${e.name} is mounted from another service. Unmount it first, then mount the other one.`
+            : `${e.name} is mounted from another service. Unmount it first, then add a volume of this service's own.`
           : `${e.name} is a volume of this service's own, with its own data. Remove it first (its data is deleted), then mount the other service's volume.`,
         { field: "volumes", reason: "sharedVolume", volume: e.name },
       );
@@ -353,13 +366,14 @@ export function volumeChoices(db: PanelDb, access: Access, borrower: ServiceRow)
     .from(volumes)
     .where(and(eq(volumes.serviceId, borrower.id), eq(volumes.kind, "volume")))
     .all();
-  const ownNames = new Set(mine.filter((v) => !v.ownerServiceId).map((v) => v.name));
+  // A name any of its mounts uses (its own volumes, or one mounted from another service).
+  const usedNames = new Set(mine.map((v) => v.name));
   const byId = new Map(owners.map((o) => [o.id, o]));
   return rows
     .map((v): Choice => {
       const owner = byId.get(v.serviceId) as ServiceRow;
       const mounted = mine.some((m) => m.ownerServiceId === owner.id && m.name === v.name);
-      const block = mounted ? null : shareBlock(db, borrower, owner, v.name, ownNames);
+      const block = mounted ? null : shareBlock(db, borrower, owner, v.name, usedNames);
       const denied = !mounted && !block ? shareAccessBlock(access, owner.id, owner.name) : null;
       return {
         ownerServiceId: owner.id,

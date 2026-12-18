@@ -145,10 +145,14 @@ function isolate(db: PanelDb, nodeId: string, spec: ServiceSpec): void {
   spec.routing = undefined;
   spec.devAccess = undefined;
   if (spec.loadBalancer) spec.loadBalancer.remoteUpstreams = [];
-  // A TCP or HTTP check cannot reach it, and the agent would refuse the spec and keep the last one it took,
-  // which may have a network. The ops refuse such a check while the network is off; never run it networked.
+  // A TCP or HTTP check cannot reach it, and the agent refuses such a spec (stopped too) and keeps the
+  // last one it took, which may have a network. The ops refuse such a check while the network is off, so
+  // only an odd import gets here: send it stopped, without the check, so the agent takes it.
   const probe = spec.healthCheck?.probe.case;
-  if (probe === "tcp" || probe === "http") spec.stopped = true;
+  if (probe === "tcp" || probe === "http") {
+    spec.healthCheck = undefined;
+    spec.stopped = true;
+  }
   if (!nodeHasCapability(db, null, nodeId, networkNoneCapability)) spec.stopped = true;
 }
 
