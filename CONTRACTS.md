@@ -72,7 +72,7 @@ packages use. "Built" means implemented and tested.
 | `panelapi` | Laptop CLI client for the panel op API (hand-written over the contracts, not generated), saved logins in `~/.config/seylo/config.json`, `SEYLO_PANEL_URL` + `SEYLO_TOKEN` for CI | Built (tested against a fake panel) |
 | `troubleshoot` | Redacted Markdown report + upload to `<site>/l`; exact secret values from the persisted desired state (`crash.SecretValues`) are stripped before the shape-based pass, and an upload prints which sections it contains | Built (uploads verified against the site API) |
 | `state` | `FileDesiredStore`, `DesiredSync` (revision rules, save then publish), `MemoryStore` (actual state, epoch/seq; in memory by design), bounded `FileOutbox`, `Reporter`, `DesiredFeed`, `WriteFileAtomic` | Built |
-| `reconcile` | Converge to desired state, health-gated deploys, rollback, adoption by labels, `Resolve`, `SetSleeping`, moving running containers to another project's network without a restart (`reattach.go`); a route file it cannot write goes in the service's status (`ServiceStatus.route_write_error`, message and since when, cleared by the next write that works or once the wanted routes are the ones on file again or need no file, since 0.2.13; before, only a "writing routes" warning every 10 s in the journal) | Built (`Runtime`; the project move verified in the VM, `TestITMoveProjectReattach`, `TestITMoveProjectInterruptedLeavesTheOldNetwork`) |
+| `reconcile` | Converge to desired state, health-gated deploys, rollback, adoption by labels, `Resolve`, `SetSleeping`, moving running containers to another project's network without a restart (`reattach.go`); a route file it cannot write goes in the service's status (`ServiceStatus.route_write_error`, message and since when, cleared by the next write that works or once the wanted routes are the ones on file again or need no file, since 0.2.13; before, only a "writing routes" warning every 10 s in the journal) | Built (`Runtime`; the project move verified in the VM, `TestITMoveProjectReattach`, `TestITMoveProjectInterruptedLeavesTheOldNetwork`; services without a network verified in the VM, `TestITNoNetwork`: next to a control on the project network that reaches them, the NONE service reaches neither a project service by name or address, nor the node (gateway, VM addresses), nor the internet (1.1.1.1:443, DNS), has only `lo`, inspects as mode none with Docker refusing `network connect`, rolls a new generation behind a command check, keeps the old one when the check fails, and its cron run has no network either) |
 | `crash` | Crash policy and reports | Built (`Streaks`, `Redact`) |
 | `health` | Service health probes; Docker's verdicts on an image's own HEALTHCHECK (`FromDocker`, `ImageCheck`, `ImageWait`, since 0.2.15); `WaitHealthy` returns a `*NotListeningError` (wraps `ErrNeverHealthy`) when the default check was refused all along until the deadline, since 0.2.15; `ReadListening` reads the TCP ports a container listens on from `/proc/<pid>/net/tcp` and `tcp6`, since 0.2.16 | Built (`Probes`, `Watch`; the image check verified in the VM, `TestITImageHealthCheckGatesTheSwitch`, `TestITImageHealthCheckUnhealthyFails`) |
 | `volumes` | Volume export/import (.tar.gz through `os.Root`) for moving services and for the data of service export files (`ImportOptions`: at most `MaxBytes` file bytes and `MaxEntries` headers, the stream's `SHA256`, free space for `MaxBytes` plus `FreeFloor`; a failed import with limits leaves the volume empty; `Export` counts the entries it wrote); extracted modes (`ArchiveMode`, imports and backup restores) keep the permission bits, sticky, and setgid on folders, and drop setuid and setgid on files like uploads; `WriteArchive` for any archive of a live volume (walks through `os.Root`, checks each opened file against its listing, so symlink swaps mid-walk never reach host files) | Built (`Transfer`, `WriteArchive`) |
@@ -1351,6 +1351,34 @@ Summary; the full rules are in `proto/README.md` and the comments of
   brings it, with new containers. Older agents ignore the field (no init)
   and hash it with the rest of ContainerConfig, so a node that updates
   later keeps those containers until the next deploy.
+- Services without a network (`ContainerConfig.network`, `NetworkMode`,
+  `service.network-none.v1`, since 0.2.30; `docker/network.go`,
+  `reconcile/engine.go` `checkNetwork`): NONE runs the service's
+  containers with `docker --network none` (`docker.NetworkFor`,
+  `docker.HasNoNetwork`): only loopback, no project network, no aliases,
+  no DNS cache. Cron jobs of such a service and a SERVICE_KIND_CRON spec
+  with it run the same way (`cron/local.go` `runSpec` through
+  `jobrun.ServiceNetwork`, which every helper next to a service uses:
+  backups, DB web UIs, cloudflared). The service still shares volumes with
+  services that have a network, and logs, stats, Console, Shell and exec
+  work as usual. `validateSpec` refuses (the service keeps its last valid
+  spec) NONE on the protected panel service ("the panel's own services
+  keep their network"), on DATABASE and BOX kinds, and with ports, routes,
+  network aliases, timed exposes, an enabled Cloudflare tunnel, or a TCP
+  or HTTP health check ("a service without a network has no TCP or HTTP
+  health check; use a command, the image's HEALTHCHECK or none"); a mode
+  this agent does not know is refused too. Command checks, the image's
+  HEALTHCHECK and no check (healthy once running, no ports) gate rolling
+  deploys as usual, with no address needed. `projectNetworks` (the edge's
+  networks) and the tunnel's wanted services leave it out. UNSPECIFIED is
+  the default (the project network) and is not encoded, so every spec from
+  before hashes exactly as before (`TestNetworkModeSpecHash`, golden
+  values) and an agent update adopts the running containers; a mode
+  applies from the deploy that brings it, with new containers, and a
+  networked container whose hash matches a NONE spec (an older agent that
+  ignored the field) is replaced, never adopted. Compose `network_mode:
+  none` is kept in the normalized JSON (`ParseCompose`) with no warning;
+  `host`, `service:` and `container:` still warn.
 
 ## Conventions
 
@@ -1536,7 +1564,18 @@ local API, join and resume. The areas:
 - Isolation: service containers join only their `seylo-p-<project>`.
   Traefik is connected to the project network of every routed service
   (`reconcile.ProxyContainers` on the Router, else `seylo-traefik`), never
-  the other way round, so projects cannot reach each other.
+  the other way round, so projects cannot reach each other. A spec with
+  `ContainerConfig.network` NONE joins no network at all
+  (`docker.NoNetwork`, `HostConfig.NetworkMode` "none": loopback only, no
+  aliases, no published ports, no node DNS cache and no `seylo.dns-cache`
+  label), and so do the cron runs next to it (`jobrun.ServiceNetwork`).
+  Reconcile never creates its project network for it (`ensureNetwork`),
+  never connects or disconnects it (no proxy attach: `upstreams` is empty;
+  no `reattach` on a project move, which rolls new containers instead),
+  never adopts a container of it that is on a network (`networkOutdated`
+  on the listed `docker.Container.NetworkMode`), and Docker itself refuses
+  `network connect` on such a container. See "Services without a network"
+  under Protocol.
 - The protected panel service (`docker.PanelServiceID` `panel00000000000`
   in `docker.PanelProjectID` `panelproject0000`): reconcile binds
   `<dataDir>/panel` at the same path (the spec has no volumes), publishes
@@ -4073,6 +4112,7 @@ the node is offline (`modules/databases/capability.ts`).
 | `routing.catch-all.v1` (0.2.26, `proxy.CatchAllCapability`, `wire_network.go`) | Route files take the catch-all host `*` (the route's only host): every host no other router on the node takes, ranked below every wildcard and exact host and above the Wings fork's catch-all; one service per node (`*` is an exclusive host), any number of paths; with ACME the agent asks the CA for nothing and serves Traefik's default certificate, with no origin or acme-challenge router. An older agent refuses `*` and with it the service's whole route file, so the panel sends catch-all routes only to agents that advertised this (`modules/domains/wildcard.ts nodeRoutesHost`; elsewhere `noRoute` `agentTooOld`) |
 | `node.docker-check.v1` (0.2.5, `update.DockerCheckCapability`, `wire_node.go`) | The agent looks for a newer Docker Engine by itself and reports it in every NodeFacts as `docker_update` (see "Releases and updates", Docker version check). The panel keeps the newest report per node and shows it as the node's `docker` only for agents that advertised it; an older agent's node has no `docker`, so the Machine card and Update Docker stay as before |
 | `volume.import-limits.v1` (0.2.10, `volumes.ImportLimitsCapability`, `wire_runtime.go`) | `ImportVolumeRequest.max_bytes`, `max_entries` and `sha256` hold: at most that many file bytes and archive headers, the whole stream hashes to `sha256`, and the data folder keeps `max_bytes` plus a floor (a tenth of the disk, 1 to 5 GiB) free (RESOURCE_EXHAUSTED `reason: noSpace`, `tooLarge`, `tooMany`; INVALID_ARGUMENT `reason: checksum`); with any limit set, a failure after writing started empties the volume and the agent answers at once instead of draining the stream. Imports into one volume run one after another (a second one waits for the first, its cleanup included). `ExportVolumeResponse.entries` counts what an export wrote. The panel sends an uploaded export file's volume data only to an agent that advertised it (an older one would ignore the limits); moves and clones send none and work on `volume.transfer.v1` as before |
+| `service.network-none.v1` (0.2.30, `reconcile.NetworkNoneCapability`, `wire_runtime.go`) | The agent runs a spec with `ContainerConfig.network` NETWORK_MODE_NONE without any network (`docker --network none`, loopback only, no DNS cache), cron runs next to it too, never connects it to a network (proxy, project move), and refuses such a spec with ports, routes, network aliases, timed exposes, an enabled tunnel or a TCP/HTTP health check, on the panel's own services and on databases and Boxes (see "Services without a network" under Protocol). An older agent ignores the field and runs the containers on the project network, so the panel sends NONE only to an agent that advertised it (else it sends the service stopped, `desired/compile.ts` `isolate`) |
 | `lb.tls.peers.v1` | The LB entry point answers `LoadBalancerTls.node_server_name` as SNI and takes `peers` (client CAs = the listed issuers, each copy on another node verified by its listed name). The panel lists a node under its own name only once its agent advertised this and it confirmed a certificate for that name `confirmGraceMs` (2 min) ago; before that, the shared `server_name` (an older agent answers 421 to its own name: Traefik's SNI check) |
 
 ## Panel access and the tailnet
@@ -6058,6 +6098,97 @@ APIs for other modules (all in `apps/panel/src/modules/`):
   later step fails. Tests replay recorded answers
   (`test/fixtures/dockerhub`, `record.ts` re-records); `DOCKERHUB_LIVE=1`
   runs one live search, tag list and inspect.
+
+Shared volumes between standalone services (0.2.30,
+`services/shared-volumes.ts`): service B mounts a volume service A owns
+with `services.setVolumes` items that carry `ownerServiceId` (A) and A's
+volume `name`, at B's own `mountPath`, optionally `readOnly`. The row is
+B's (`volumes.service_id` B, `owner_service_id` A); on the node it is
+`VolumeMount.owner_service_id`, the folder stays
+`services/<A>/volumes/<name>` and the agent mounts it into B as it does
+for compose members (Files, backups, cleanup and export already resolve
+the owner). Only app and cron services, of one project, each on exactly
+one node, the same one; only A's own volume (no chains: BAD_REQUEST
+`noVolume` names the real owner); never a protected service, a compose
+member or a preview (CONFLICT `kind`; members keep sharing inside their
+stack). A new shared mount needs `services.update` on A (the op's guard,
+FORBIDDEN `access`: B could read and change A's data); an unchanged one is
+not checked again. `services.volumeChoices` lists the project's other app
+and cron services' own volumes the caller can view, with `mounted` and
+`blockedBy` (`otherNode`, `placements`, `access`, `kind`, `nameTaken`).
+Refused with CONFLICT `sharedVolume` while B mounts it, each naming the
+other service and what to do first: A dropping the volume in setVolumes,
+turning one name from own to shared (or back) in one call, deleting A
+(`services.delete`, also its precheck, and `deleteServiceTree` for every
+caller: the row would cascade and B would start on an empty folder),
+moving A or B to another node (`movableFrom`, so `services.move` and
+`moveImpact.blocker`) or project (`moveProject` blocker), and a new backup
+schedule or one-off backup of the borrowed mount from B
+(`assertBacksUpOwnVolume`; back it up from A, once; the agent already
+stops every service mounting the folder for a `stopService` backup or a
+restore). setPlacements keeps both on their node through the rule for
+services with volumes. Deleting B, or unmounting with setVolumes, leaves
+A's data. `services.get` shows `owner` on B's row and both services in
+`sharedWith`. A clone of B gets a volume of its own with the same name,
+path and read-only flag (`clonePreview.volumes[].sharedFrom` names A), and
+a data copy reads A's folder; the export of B leaves the mount out
+(`leftOut`), since it is A's data. Users: a new volume folder is root's,
+mode 755, unless the first image mounted on it has that path (Docker then
+copies that folder's owner and mode into the empty volume), so a non-root
+`User` cannot write it. Run both services as the same `User`
+(services.update `container.user`, e.g. `1000:1000`) and either create the
+folder owned by that user in A's image or open it with Files > chmod on
+A's volume (e2e check 46 does the latter); the panel changes no ownership
+itself.
+
+Services without a network (0.2.30, `services/network.ts`,
+`services.setNetwork`): `ServiceSpecJson.network` `project` (default) or
+`none`, snapshotted in the deploy's run settings (`RunSettings.network`,
+a snapshot from before reads `project`), so it applies on the next deploy
+and `services.get` shows `network` and `liveNetwork` (the target
+deployment's; null before one). On the wire `ContainerConfig.network`
+`NETWORK_MODE_NONE` (docker `--network none`: loopback only, no DNS, no
+aliases); `services/desired.ts` sends it only for app, cron and compose
+member specs that are not protected, with no ports and no aliases, and
+`desired/compile.ts` `isolate` strips ports, aliases, routing, dev access
+and remote LB upstreams once more after every contributor, and sends the
+service stopped (`spec.stopped`) to a node whose agent never advertised
+`service.network-none.v1` (an older one would put it on the project
+network). setNetwork `none` refuses kinds other than app and cron, compose
+members (use `network_mode: none`), previews and protected services
+(CONFLICT `kind`), a service with domains, ports, IP:port or timed
+exposes, an enabled tunnel, previews on or a TCP/HTTP health check
+(CONFLICT `inUse`, `details.blockers` comma separated, the message says
+what to remove where), and nodes without the capability (CONFLICT
+`agentTooOld`); its precheck runs the same before a model's call is held.
+While it is `none`, CONFLICT `noNetwork` from `domains.add`, `addAuto`,
+`update`, `services.update` with ports, `usePort`, `setHealthCheck` TCP or
+HTTP (command checks and none stay), `exposures.setFirstRun` open,
+`openTimed`, `tunnels.set` enabled and `previews.updateSettings` enabled
+(`assertHasNetwork`, `assertRowHasNetwork`). setPlacements and move
+targets refuse nodes without the capability (`assertNodesIsolate`), and a
+deploy whose run settings say `none` fails before it starts when a target
+node lacks it. Its `INTERNAL_URL`, `INTERNAL_HOST` and `INTERNAL_PORT`
+are empty (`env/graph.ts`). Compose `network_mode: none` is honoured
+(`compose/plan.ts` `MemberPlan.network`, `MemberPreview.network`; a member
+with `ports:` or `expose:` refuses the file, BAD_REQUEST `noNetwork`;
+other modes still warn and are ignored); `applyPlan` refuses a member that
+turns it on while it has domains, IP:port access or a tunnel, and a stack
+node without the capability. The fingerprint of a member on the project
+network is unchanged. A clone keeps `none` and gets no automatic domain;
+exports write `network: "none"` (left out for `project`; an older panel
+only warns about it as an unknown setting and imports the service with a
+network), and an import refuses a file that says `none` with ports,
+domains, a tunnel or another kind (`badDocument`), or a node without the
+capability (`agentTooOld`).
+What it does not isolate: a volume it shares is a channel by design, so a
+unix socket or FIFO another service creates in that folder reaches it
+(serve none there; treat what it writes as untrusted input); its image is
+built and pulled with the node's network (only the running container is
+isolated); exec, Console and Shell run inside its namespace as before; and
+a spec the panel would send with a TCP or HTTP check goes stopped
+(`isolate`), since the agent would refuse it and keep its last spec, which
+may have a network.
 
 ### Networking, env and data
 
