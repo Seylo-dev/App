@@ -286,7 +286,7 @@ func (f *Fake) ListContainers(ctx context.Context, labels map[string]string) ([]
 		}
 		out = append(out, docker.Container{
 			ID: c.ID, Name: c.Spec.Name, Image: c.Spec.Image, ImageID: "sha256:" + c.Spec.Image, Labels: maps.Clone(c.Spec.Labels),
-			State: c.state(), Created: c.Created,
+			State: c.state(), Created: c.Created, NetworkMode: c.networkMode(),
 		})
 	}
 	slices.SortFunc(out, func(a, b docker.Container) int { return strings.Compare(a.Name, b.Name) })
@@ -342,7 +342,12 @@ func (f *Fake) CreateContainer(ctx context.Context, spec docker.ContainerSpec) (
 	if f.find(spec.Name) != nil {
 		return "", fmt.Errorf("%w: name %s in use", docker.ErrConflict, spec.Name)
 	}
-	if spec.Network != "" {
+	if spec.Network == docker.NoNetwork {
+		// Like Moby: nothing can reach such a container by name or port.
+		if len(spec.Aliases) > 0 || len(spec.Publish) > 0 {
+			return "", fmt.Errorf("creating container %s: a container without a network has no aliases or published ports", spec.Name)
+		}
+	} else if spec.Network != "" {
 		if _, ok := f.networks[spec.Network]; !ok {
 			return "", fmt.Errorf("%w: network %s", docker.ErrNotFound, spec.Network)
 		}
@@ -355,10 +360,13 @@ func (f *Fake) CreateContainer(ctx context.Context, spec docker.ContainerSpec) (
 	}
 	spec.Labels[docker.LabelManaged] = "true"
 	spec.Labels[docker.LabelTraefikEnable] = "false"
-	// Like Moby: the DNS cache's label goes on with its servers.
-	var host container.HostConfig
-	host.NetworkMode = container.NetworkMode(spec.Network)
-	spec.DNS.Apply(&host, spec.Labels)
+	// Like Moby: the DNS cache's label goes on with its servers, never on
+	// a container without a network.
+	if spec.Network != docker.NoNetwork {
+		var host container.HostConfig
+		host.NetworkMode = container.NetworkMode(spec.Network)
+		spec.DNS.Apply(&host, spec.Labels)
+	}
 	c := &Container{ID: id, Spec: spec, Created: f.now(), Networks: map[string]string{}}
 	if spec.Network != "" {
 		c.Networks[spec.Network] = ""
@@ -401,7 +409,10 @@ func (f *Fake) StartContainer(ctx context.Context, id string) error {
 		c.Health = &docker.ContainerHealth{Status: docker.HealthStarting}
 	}
 	for n := range c.Networks {
-		c.Networks[n] = f.nextIP()
+		if n != docker.NoNetwork {
+			// Docker lists "none" with no address.
+			c.Networks[n] = f.nextIP()
+		}
 	}
 	code, exits := f.ExitOnStart[c.Spec.Image]
 	f.emitLocked(c, docker.EventStart, 0)
@@ -536,6 +547,10 @@ func (f *Fake) ConnectNetwork(ctx context.Context, network, containerID string, 
 	c := f.find(containerID)
 	if c == nil {
 		return fmt.Errorf("%w: container %s", docker.ErrNotFound, containerID)
+	}
+	if _, none := c.Networks[docker.NoNetwork]; none && network != docker.NoNetwork {
+		// Docker's ErrConflictNoNetwork.
+		return fmt.Errorf("container cannot be connected to multiple networks with one of the networks in private (none) mode")
 	}
 	if _, ok := c.Networks[network]; !ok {
 		ip := ""
@@ -751,9 +766,19 @@ func (f *Fake) AddContainer(spec docker.ContainerSpec, running bool) string {
 	if running {
 		c.Running, c.Started = true, f.now()
 		for n := range c.Networks {
-			c.Networks[n] = f.nextIP()
+			if n != docker.NoNetwork {
+				c.Networks[n] = f.nextIP()
+			}
 		}
 	}
 	f.containers[id] = c
 	return id
+}
+
+// networkMode is HostConfig.NetworkMode as Docker lists it.
+func (c *Container) networkMode() string {
+	if c.Spec.Network == "" {
+		return "bridge"
+	}
+	return c.Spec.Network
 }

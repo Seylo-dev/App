@@ -27,7 +27,7 @@ func load(t *testing.T, name string, env map[string]string) (*agentv1.ParseCompo
 // TestWarningsGolden compares the warnings of each fixture with
 // testdata/<name>.warnings (go test -run Golden -update rewrites them).
 func TestWarningsGolden(t *testing.T) {
-	for _, name := range []string{"basic", "unsupported", "extends_local"} {
+	for _, name := range []string{"basic", "unsupported", "extends_local", "network_none"} {
 		t.Run(name, func(t *testing.T) {
 			resp, err := load(t, name, map[string]string{"DB_PASSWORD": "pw"})
 			if err != nil {
@@ -84,6 +84,45 @@ func TestParseNormalizesAndInterpolates(t *testing.T) {
 	}
 	if p.Configs["web_conf"].Content != "listen 3000\n" {
 		t.Fatalf("config content %q", p.Configs["web_conf"].Content)
+	}
+}
+
+// The panel reads network_mode from the normalized project
+// (compose/plan.ts) and runs a member with network_mode none without a
+// network, so it must survive normalization as written, without the
+// default network compose-go adds to members that name none.
+func TestParseKeepsNetworkModeNone(t *testing.T) {
+	resp, err := load(t, "network_none", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Services map[string]struct {
+			NetworkMode string         `json:"network_mode"`
+			Networks    map[string]any `json:"networks"`
+			Volumes     []struct {
+				Source string `json:"source"`
+				Target string `json:"target"`
+			} `json:"volumes"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(resp.GetProjectJson(), &p); err != nil {
+		t.Fatal(err)
+	}
+	signer, web := p.Services["signer"], p.Services["web"]
+	if signer.NetworkMode != "none" || len(signer.Networks) != 0 {
+		t.Fatalf("signer: network_mode %q, networks %v in %s", signer.NetworkMode, signer.Networks, resp.GetProjectJson())
+	}
+	if web.NetworkMode != "" || len(web.Networks) == 0 {
+		t.Fatalf("web: network_mode %q, networks %v", web.NetworkMode, web.Networks)
+	}
+	if len(signer.Volumes) != 1 || signer.Volumes[0].Source != "jobs" || signer.Volumes[0].Target != "/jobs" {
+		t.Fatalf("signer volumes = %+v", signer.Volumes)
+	}
+	for _, w := range resp.GetWarnings() {
+		if strings.Contains(w, "none") {
+			t.Fatalf("network_mode none warned: %q", w)
+		}
 	}
 }
 

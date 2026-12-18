@@ -160,7 +160,10 @@ func (w *worker) leaveOtherProjects(ctx context.Context, id, name, project strin
 // on another project and runs exactly spec apart from the project. Nil
 // means a normal rollout.
 func (w *worker) reattachable(spec *agentv1.ServiceSpec, hash string, others []docker.Container) []docker.Container {
-	if spec.GetProtected() || spec.GetKind() == agentv1.ServiceKind_SERVICE_KIND_CRON {
+	if spec.GetProtected() || spec.GetKind() == agentv1.ServiceKind_SERVICE_KIND_CRON || docker.HasNoNetwork(spec) {
+		// A service without a network has no network to move: its new
+		// project gets new containers (an ordinary rollout), labelled with
+		// it, and nothing ever connects the old ones anywhere.
 		return nil
 	}
 	var moved []docker.Container

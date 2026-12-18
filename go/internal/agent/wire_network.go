@@ -387,11 +387,12 @@ func edgeBridgeProblem(network string, info proxy.NetworkInfo) string {
 }
 
 // projectNetworks are the project networks of services with routes on this
-// node: Traefik must be on them to reach the containers by name.
+// node: Traefik must be on them to reach the containers by name. A service
+// without a network is on none (reconcile refuses routes for it anyway).
 func projectNetworks(desired *agentv1.DesiredState) []string {
 	var out []string
 	for _, s := range desired.GetServices() {
-		if len(s.GetRouting().GetRoutes()) == 0 || s.GetProjectId() == "" {
+		if len(s.GetRouting().GetRoutes()) == 0 || s.GetProjectId() == "" || docker.HasNoNetwork(s) {
 			continue
 		}
 		n := docker.ProjectNetwork(s.GetProjectId())

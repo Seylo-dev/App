@@ -369,7 +369,63 @@ func validateSpec(s *agentv1.ServiceSpec) error {
 	if err := checkBindAddresses(s); err != nil {
 		return err
 	}
+	if err := checkNetwork(s); err != nil {
+		return err
+	}
 	return checkRelayImage(s)
+}
+
+// NetworkNoneCapability is advertised by agents that run a spec with
+// ContainerConfig.network NETWORK_MODE_NONE without any network (its
+// containers, and the cron runs next to them, get docker --network none)
+// and refuse such a spec with ports, routes, network aliases, a timed
+// expose, a tunnel or a TCP or HTTP health check. An older agent ignores
+// the field and runs the containers on the project network, so the panel
+// sends NONE only to agents that advertised this.
+const NetworkNoneCapability = "service.network-none.v1"
+
+// checkNetwork refuses a network mode this agent does not know (running
+// it on the project network instead would be a silent widening), and a
+// spec without a network (NETWORK_MODE_NONE) that asks for anything only a
+// network gives. Nothing can reach such a container, so a port, a route, a
+// name on the project network, a timed expose, a tunnel or a TCP or HTTP
+// health check could never work; refusing says so at once instead of a
+// deploy waiting out its health timeout, and keeps every path that would
+// attach something to the service shut. Databases, Boxes and the panel's
+// own services are reached over their network by their tools and by
+// people, so they always keep it. The panel never sends any of these.
+func checkNetwork(s *agentv1.ServiceSpec) error {
+	switch mode := s.GetContainer().GetNetwork(); mode {
+	case agentv1.NetworkMode_NETWORK_MODE_UNSPECIFIED:
+		return nil
+	case agentv1.NetworkMode_NETWORK_MODE_NONE:
+	default:
+		return fmt.Errorf("%w: unknown network mode %d", ErrInvalidSpec, mode)
+	}
+	refuse := func(msg string) error { return fmt.Errorf("%w: %s", ErrInvalidSpec, msg) }
+	switch {
+	case s.GetProtected():
+		return refuse("the panel's own services keep their network")
+	case s.GetKind() == agentv1.ServiceKind_SERVICE_KIND_DATABASE:
+		return refuse("a database cannot run without a network")
+	case s.GetKind() == agentv1.ServiceKind_SERVICE_KIND_BOX:
+		return refuse("a Box cannot run without a network")
+	case len(s.GetPorts()) > 0:
+		return refuse("a service without a network has no ports")
+	case len(s.GetRouting().GetRoutes()) > 0:
+		return refuse("a service without a network has no domains")
+	case len(s.GetNetworkAliases()) > 0:
+		return refuse("a service without a network has no network aliases")
+	case len(s.GetDevAccess().GetTimedExposes()) > 0:
+		return refuse("a service without a network cannot be opened on IP:port")
+	case s.GetDevAccess().GetCloudflareTunnel().GetEnabled():
+		return refuse("a service without a network has no Cloudflare tunnel")
+	}
+	switch s.GetHealthCheck().GetProbe().(type) {
+	case *agentv1.HealthCheck_Tcp, *agentv1.HealthCheck_Http:
+		return refuse("a service without a network has no TCP or HTTP health check; use a command, the image's HEALTHCHECK or none")
+	}
+	return nil
 }
 
 // checkBindAddresses refuses a PublicPort.bind_address anywhere but on the

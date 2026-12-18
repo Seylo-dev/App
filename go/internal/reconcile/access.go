@@ -63,10 +63,11 @@ func routePort(spec *agentv1.ServiceSpec) uint32 {
 }
 
 // Upstreams returns the local upstream URLs of live instances, by
-// container name (Traefik shares the project network).
+// container name (Traefik shares the project network). A service without
+// a network has none: nothing can reach it.
 func upstreams(spec *agentv1.ServiceSpec, live []liveInstance) []proxy.Upstream {
 	port := routePort(spec)
-	if port == 0 {
+	if port == 0 || docker.HasNoNetwork(spec) {
 		return nil
 	}
 	out := make([]proxy.Upstream, 0, len(live))
@@ -181,9 +182,10 @@ func (w *worker) syncTunnel(ctx context.Context, spec *agentv1.ServiceSpec, live
 		return
 	}
 	tun := spec.GetDevAccess().GetCloudflareTunnel()
-	if spec.GetStopped() {
+	if spec.GetStopped() || docker.HasNoNetwork(spec) {
 		// A stopped service has no tunnel; a sleeping one or a deploy gap
-		// keeps it (an empty target).
+		// keeps it (an empty target). Nothing could reach a service
+		// without a network through one.
 		tun = nil
 	}
 	target := ""

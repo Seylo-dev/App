@@ -1,0 +1,1 @@
+sidecar: network_mode service:web is not supported; the service gets its own network namespace

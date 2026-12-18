@@ -28,9 +28,11 @@ import (
 
 // SpecHash hashes the part of a ServiceSpec that is baked into a
 // container at create time: image, command, env, volumes, files, network
-// identity, resources and labels. Two specs with the same hash run in the
-// same container, so a change that only touches routes, health checks,
-// crash policy, replicas, cron jobs or dev access never restarts anything.
+// identity (ContainerConfig.network included: unspecified encodes as
+// absent, so specs from before it hash as they did), resources and
+// labels. Two specs with the same hash run in the same container, so a
+// change that only touches routes, health checks, crash policy, replicas,
+// cron jobs or dev access never restarts anything.
 // Registry credentials are left out: rotating them does not change the
 // image.
 func SpecHash(s *agentv1.ServiceSpec) string {
@@ -416,7 +418,13 @@ func containerSpec(s *agentv1.ServiceSpec, image string, gen uint64, replica uin
 	for _, e := range s.GetEnv() {
 		env = append(env, e.GetName()+"="+e.GetValue())
 	}
+	network := docker.NetworkFor(c.GetNetwork(), s.GetProjectId())
 	aliases := append([]string{s.GetName()}, s.GetNetworkAliases()...)
+	if network == docker.NoNetwork {
+		// docker --network none: only loopback, so there is no name to
+		// be reached by (validateSpec refuses aliases in such a spec).
+		aliases = nil
+	}
 	r := s.GetResources()
 	var publish []docker.PortPublish
 	user, labelUser := c.GetUser(), ""
@@ -448,7 +456,7 @@ func containerSpec(s *agentv1.ServiceSpec, image string, gen uint64, replica uin
 		}.Map(),
 		Binds:             binds,
 		Mounts:            mounts,
-		Network:           docker.ProjectNetwork(s.GetProjectId()),
+		Network:           network,
 		Aliases:           aliases,
 		Hostname:          hostname(s.GetName()),
 		StopSignal:        c.GetStopSignal(),

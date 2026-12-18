@@ -13,6 +13,7 @@ import (
 	"time"
 
 	agentv1 "github.com/seylo-dev/app/go/gen/pb/seylo/agent/v1"
+	"github.com/seylo-dev/app/go/internal/docker"
 	"github.com/seylo-dev/app/go/internal/jobrun"
 )
 
@@ -66,7 +67,9 @@ func (c *CloudflareDocker) Sync(ctx context.Context, serviceID, target string, t
 	// crash). Keep the tunnel (and its URL) while the desired state still
 	// wants it; cloudflared answers 502 until the service is back.
 	want := svc.GetDevAccess().GetCloudflareTunnel()
-	if svc == nil || svc.GetStopped() || !want.GetEnabled() {
+	if svc == nil || svc.GetStopped() || !want.GetEnabled() || docker.HasNoNetwork(svc) {
+		// A service without a network has nothing a tunnel could reach
+		// (reconcile refuses such a spec anyway).
 		return "", c.stop(ctx, serviceID)
 	}
 	if tun.GetEnabled() {
@@ -123,7 +126,7 @@ func cloudflaredSpec(svc *agentv1.ServiceSpec, port uint32, token string) jobrun
 		Name:     ContainerName(svc.GetId()),
 		Image:    CloudflaredImage,
 		Labels:   jobrun.Labels(owner, jobrun.RoleCloudflared, nil),
-		Network:  jobrun.ProjectNetwork(svc),
+		Network:  jobrun.ServiceNetwork(svc),
 		KeepLogs: true,
 	}
 	if token == "" {
@@ -212,7 +215,7 @@ func (c *CloudflareDocker) URL(serviceID string) string {
 func (c *CloudflareDocker) Reconcile(ctx context.Context, services []*agentv1.ServiceSpec) {
 	wanted := map[string]bool{}
 	for _, s := range services {
-		if s.GetDevAccess().GetCloudflareTunnel().GetEnabled() && !s.GetStopped() {
+		if s.GetDevAccess().GetCloudflareTunnel().GetEnabled() && !s.GetStopped() && !docker.HasNoNetwork(s) {
 			wanted[s.GetId()] = true
 		}
 	}

@@ -156,8 +156,10 @@ type ContainerSpec struct {
 	// Mounts are named volumes (EnsureVolume) mounted into the container.
 	Mounts []VolumeMount
 	// Network is the first network; more can be added with ConnectNetwork.
-	// Empty means Docker's default bridge.
+	// Empty means Docker's default bridge. NoNetwork means none at all:
+	// CreateContainer then refuses Aliases and Publish and applies no DNS.
 	Network string
+	// Aliases are the container's names on Network.
 	Aliases []string
 	// Hostname inside the container; empty lets Docker pick the short id.
 	Hostname   string
@@ -238,6 +240,10 @@ type Container struct {
 	// Created is when the container was created (List does not report the
 	// start time; use InspectContainer for that).
 	Created time.Time
+	// NetworkMode is the network the container was created on (Docker's
+	// HostConfig.NetworkMode): a network name, NoNetwork, or "bridge" /
+	// "default" for Docker's default bridge.
+	NetworkMode string
 }
 
 // ContainerDetails is one inspected container.

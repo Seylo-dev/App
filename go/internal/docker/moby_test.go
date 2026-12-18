@@ -24,6 +24,8 @@ type fakeDaemon struct {
 	inspect string
 	// image answers GET /images/app:1/json when set.
 	image string
+	// list answers GET /containers/json when set.
+	list string
 }
 
 func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +43,9 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/c1/json"):
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, f.inspect)
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json") && f.list != "":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, f.list)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/images/app:1/json") && f.image != "":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, f.image)

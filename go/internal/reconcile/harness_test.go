@@ -307,6 +307,12 @@ type harness struct {
 	engine docker.Engine
 	// imageUsed is Options.ImageUsed.
 	imageUsed func(serviceID, imageID string)
+	// probe, when set, is the runtime's Prober from the next start instead
+	// of the fake one (the real one over the fake's exec, for example).
+	probe health.Prober
+	// routerAs, when set, is the runtime's Router from the next start
+	// instead of router (a wrapper around it).
+	routerAs proxy.Router
 }
 
 func newHarness(t *testing.T) *harness {
@@ -366,9 +372,17 @@ func (h *harness) start() {
 	if h.engine != nil {
 		eng = h.engine
 	}
+	var prober health.Prober = h.prober
+	if h.probe != nil {
+		prober = h.probe
+	}
+	var router proxy.Router = h.router
+	if h.routerAs != nil {
+		router = h.routerAs
+	}
 	rt, err := New(Options{
 		Docker:        eng,
-		Prober:        h.prober,
+		Prober:        prober,
 		Crash:         crash.NewTracker(nil),
 		Layout:        h.layout,
 		Logger:        logger,
@@ -377,7 +391,7 @@ func (h *harness) start() {
 		State:         h.state,
 		Reports:       h.rec,
 		Events:        h.rec,
-		Router:        h.router,
+		Router:        router,
 		ResyncEvery:   time.Hour,
 		LogWait:       time.Millisecond,
 		ReattachDrain: drain,

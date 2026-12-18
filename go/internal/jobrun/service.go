@@ -11,7 +11,7 @@ import (
 )
 
 // Helpers that turn a ServiceSpec into the pieces of a job container: the
-// same image, env, volumes and network as the service.
+// same image, env, volumes and network (or none) as the service.
 
 // ImageRef is the reference to run: pinned to the digest when the panel
 // sent one (that is what makes rollbacks exact), else the reference. A tag
@@ -87,9 +87,14 @@ func VolumeBinds(layout datadir.Layout, spec *agentv1.ServiceSpec) ([]string, er
 	return out, nil
 }
 
-// ProjectNetwork is the network a service's job containers join.
-func ProjectNetwork(spec *agentv1.ServiceSpec) string {
-	return docker.ProjectNetwork(spec.GetProjectId())
+// ServiceNetwork is the network a service's job containers join (cron
+// runs, backup helpers, web UIs, cloudflared): the service's project
+// network, or docker.NoNetwork when the service runs without a network
+// (ContainerConfig.network NONE). Every helper of a service picks its
+// network here, so one of a service without a network can never land on
+// the project network.
+func ServiceNetwork(spec *agentv1.ServiceSpec) string {
+	return docker.NetworkFor(spec.GetContainer().GetNetwork(), spec.GetProjectId())
 }
 
 // HelperName is the name of a helper container of a service, for example

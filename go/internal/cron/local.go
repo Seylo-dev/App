@@ -330,7 +330,8 @@ func (s *Local) execute(ctx context.Context, j *job, runID string, manual bool) 
 }
 
 // runSpec is the one-off container of a run: the service's image, env,
-// volumes, user and network, with the job's command.
+// volumes, user and network, with the job's command. A service without a
+// network (ContainerConfig.network NONE) runs its jobs without one too.
 func runSpec(layout datadir.Layout, j *job, runID string) (jobrun.Spec, error) {
 	svc := j.service
 	binds, err := jobrun.VolumeBinds(layout, svc)
@@ -353,7 +354,7 @@ func runSpec(layout datadir.Layout, j *job, runID string) (jobrun.Spec, error) {
 		WorkingDir: svc.GetContainer().GetWorkingDir(),
 		Labels:     labels,
 		Binds:      binds,
-		Network:    jobrun.ProjectNetwork(svc),
+		Network:    jobrun.ServiceNetwork(svc),
 		// Docker's init like the service's own containers (0.2.15).
 		Init: svc.GetContainer().GetInit(),
 	}

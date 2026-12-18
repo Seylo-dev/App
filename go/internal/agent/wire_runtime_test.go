@@ -34,7 +34,9 @@ func TestWireRuntime(t *testing.T) {
 	// node that advertises it (apps/panel/src/modules/settings).
 	// volume.import-limits.v1: the panel sends an uploaded export file's
 	// volume data only to agents that advertise it (modules/serviceTransfer).
-	for _, c := range []string{"state.sync.v1", "volume.transfer.v1", "panel.publish-bind.v1", "volume.import-limits.v1"} {
+	// service.network-none.v1: the panel sends ContainerConfig.network NONE
+	// only to agents that advertise it (an older one would ignore it).
+	for _, c := range []string{"state.sync.v1", "volume.transfer.v1", "panel.publish-bind.v1", "volume.import-limits.v1", "service.network-none.v1"} {
 		if !slices.Contains(caps, c) {
 			t.Fatalf("capability %s not advertised: %v", c, caps)
 		}

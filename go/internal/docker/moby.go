@@ -294,13 +294,14 @@ func (m *Moby) ListContainers(ctx context.Context, labels map[string]string) ([]
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		out = append(out, Container{
-			ID:      c.ID,
-			Name:    name,
-			Image:   c.Image,
-			ImageID: c.ImageID,
-			Labels:  c.Labels,
-			State:   instanceState(string(c.State)),
-			Created: time.Unix(c.Created, 0),
+			ID:          c.ID,
+			Name:        name,
+			Image:       c.Image,
+			ImageID:     c.ImageID,
+			Labels:      c.Labels,
+			State:       instanceState(string(c.State)),
+			Created:     time.Unix(c.Created, 0),
+			NetworkMode: c.HostConfig.NetworkMode,
 		})
 	}
 	return out, nil
@@ -491,13 +492,25 @@ func (m *Moby) CreateContainer(ctx context.Context, spec ContainerSpec) (string,
 		}
 	}
 	var netCfg *network.NetworkingConfig
-	if spec.Network != "" {
+	switch spec.Network {
+	case "":
+		spec.DNS.Apply(host, labels)
+	case NoNetwork:
+		// Nothing can reach the container, so names and published ports
+		// would be a mistake in the caller (Docker refuses aliases there
+		// anyway). No DNS either: there is nothing to ask, and the cache's
+		// label would keep its interface up for nobody.
+		if len(spec.Aliases) > 0 || len(spec.Publish) > 0 {
+			return "", fmt.Errorf("creating container %s: a container without a network has no aliases or published ports", spec.Name)
+		}
+		host.NetworkMode = container.NetworkMode(NoNetwork)
+	default:
 		host.NetworkMode = container.NetworkMode(spec.Network)
 		netCfg = &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
 			spec.Network: {Aliases: spec.Aliases},
 		}}
+		spec.DNS.Apply(host, labels)
 	}
-	spec.DNS.Apply(host, labels)
 	res, err := m.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name:             spec.Name,
 		Config:           cfg,

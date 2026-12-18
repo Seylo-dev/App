@@ -42,6 +42,9 @@ type Spec struct {
 	// Binds are "host:container[:ro]".
 	Binds []string
 	// Network is the network the container starts on, with Aliases there.
+	// Empty is Docker's default bridge; docker.NoNetwork is none at all
+	// (ServiceNetwork of a service without a network), which takes no
+	// Aliases, no ExtraNetworks and no DNS servers.
 	Network string
 	Aliases []string
 	// ExtraNetworks are connected after create, before start.
@@ -234,14 +237,11 @@ func (d *Docker) create(ctx context.Context, spec Spec, stdin bool) (string, err
 	} else {
 		host.LogConfig = container.LogConfig{Type: "none"}
 	}
-	var netCfg *network.NetworkingConfig
-	if spec.Network != "" {
-		host.NetworkMode = container.NetworkMode(spec.Network)
-		netCfg = &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
-			spec.Network: {Aliases: spec.Aliases},
-		}}
+	netCfg, err := networkConfig(spec, host)
+	if err != nil {
+		return "", err
 	}
-	if d.DNS != nil {
+	if d.DNS != nil && spec.Network != docker.NoNetwork {
 		// The labels are the caller's map: the cache's label goes on a copy.
 		cfg.Labels = maps.Clone(spec.Labels)
 		d.DNS().Apply(host, cfg.Labels)
@@ -259,6 +259,27 @@ func (d *Docker) create(ctx context.Context, spec Spec, stdin bool) (string, err
 		}
 	}
 	return res.ID, nil
+}
+
+// networkConfig sets host's network mode for spec and returns the
+// endpoint settings to create it with (nil for Docker's default bridge and
+// for no network). A run without a network must stay without one, so
+// names or more networks for it are refused rather than dropped.
+func networkConfig(spec Spec, host *container.HostConfig) (*network.NetworkingConfig, error) {
+	switch spec.Network {
+	case "":
+		return nil, nil
+	case docker.NoNetwork:
+		if len(spec.Aliases) > 0 || len(spec.ExtraNetworks) > 0 {
+			return nil, fmt.Errorf("creating container %s: a container without a network joins no other network and has no aliases", spec.Name)
+		}
+		host.NetworkMode = container.NetworkMode(docker.NoNetwork)
+		return nil, nil
+	}
+	host.NetworkMode = container.NetworkMode(spec.Network)
+	return &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
+		spec.Network: {Aliases: spec.Aliases},
+	}}, nil
 }
 
 // initFor is HostConfig.Init for spec (docker.InitFor); Auto reads the

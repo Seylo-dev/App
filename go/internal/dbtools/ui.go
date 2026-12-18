@@ -159,7 +159,7 @@ func uiTarget(spec *agentv1.ServiceSpec, keys uiKeys) (jobrun.Target, func(time.
 	host := spec.GetName()
 	port := enginePort(spec)
 	ps := strconv.FormatUint(uint64(port), 10)
-	t := jobrun.Target{Network: jobrun.ProjectNetwork(spec), Idle: DefaultIdle}
+	t := jobrun.Target{Network: jobrun.ServiceNetwork(spec), Idle: DefaultIdle}
 	if d := db.GetTools().GetWebUiIdleTimeout(); d != nil && d.AsDuration() > 0 {
 		t.Idle = d.AsDuration()
 	}

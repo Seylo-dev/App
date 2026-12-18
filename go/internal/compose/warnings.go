@@ -78,13 +78,13 @@ func fileObject(o types.FileObjectConfig, kind, name string, add func(string, ..
 }
 
 func serviceWarnings(s types.ServiceConfig, w func(string, ...any)) {
+	// network_mode none needs no warning: the panel runs such a member
+	// without a network (ContainerConfig.network NONE), as written.
 	switch {
 	case s.NetworkMode == "host":
 		w("network_mode host is not supported; the service joins the stack's private network")
 	case strings.HasPrefix(s.NetworkMode, types.NetworkModeServicePrefix), strings.HasPrefix(s.NetworkMode, types.NetworkModeContainerPrefix):
 		w("network_mode %s is not supported; the service gets its own network namespace", s.NetworkMode)
-	case s.NetworkMode == "none":
-		w("network_mode none is ignored; the service joins the stack's private network")
 	}
 	if s.Privileged {
 		w("privileged mode is not supported and is ignored")

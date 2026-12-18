@@ -124,6 +124,26 @@ message ContainerConfig {
   // databases, Boxes or the panel). Agents before 0.2.15 ignore it. It is
   // part of the spec hash, so a change makes new containers.
   InitMode init = 7;
+  // The container's network. Unspecified: the project network (as
+  // before), with the service's name and aliases. NONE: docker
+  // --network none, only a loopback interface, for the service's
+  // containers and the cron runs next to it. Agents that take it advertise
+  // service.network-none.v1, and they refuse a NONE spec that has ports,
+  // routes, network aliases, a timed expose, a Cloudflare tunnel or a TCP
+  // or HTTP health check (nothing can reach the container). An older agent
+  // would ignore the field and run the container on the project network,
+  // so the panel sends NONE only to agents that advertised it. Unspecified
+  // encodes as absent, so specs without it hash as before.
+  // added in 0.2.30 (service.network-none.v1)
+  NetworkMode network = 8;
+}
+
+// NetworkMode is ContainerConfig.network.
+enum NetworkMode {
+  // The project network (seylo-p-<project>).
+  NETWORK_MODE_UNSPECIFIED = 0;
+  // No network at all (docker --network none).
+  NETWORK_MODE_NONE = 1;
 }
 
 // InitMode is ContainerConfig.init.

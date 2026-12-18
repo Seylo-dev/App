@@ -1,0 +1,17 @@
+# A worker without a network that trades files with the web service
+# through a shared volume: network_mode none is run as written.
+services:
+  web:
+    image: ghcr.io/acme/web:1
+    volumes:
+      - jobs:/jobs
+  signer:
+    image: ghcr.io/acme/signer:1
+    network_mode: none
+    volumes:
+      - jobs:/jobs
+  sidecar:
+    image: busybox
+    network_mode: service:web
+volumes:
+  jobs: {}

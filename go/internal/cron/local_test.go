@@ -453,3 +453,43 @@ func TestShutdownStopsAndReportsRuns(t *testing.T) {
 		t.Fatalf("RunNow after stop err = %v", err)
 	}
 }
+
+// A service without a network runs its cron jobs without one too, and so
+// does a cron service that says so: a run never lands on the project
+// network the service itself cannot reach.
+func TestRunsOfAServiceWithoutANetworkHaveNone(t *testing.T) {
+	h := newHarness(t, say("done\n", 0))
+	none := &agentv1.ContainerConfig{Network: agentv1.NetworkMode_NETWORK_MODE_NONE}
+	app := appSpec(&agentv1.CronJob{Id: "j1", Schedule: "@daily", Command: []string{"sign"}})
+	app.Container.Network = agentv1.NetworkMode_NETWORK_MODE_NONE
+	cronSvc := &agentv1.ServiceSpec{
+		Id: "c1", ProjectId: "proj1", Kind: agentv1.ServiceKind_SERVICE_KIND_CRON,
+		Image: &agentv1.ImageRef{Reference: "alpine:3.22"}, Container: none,
+		KindSpec: &agentv1.ServiceSpec_Cron{Cron: &agentv1.CronSpec{Schedule: "@daily"}},
+	}
+	plain := appSpec(&agentv1.CronJob{Id: "j2", Schedule: "@daily", Command: []string{"report"}})
+	plain.Id = "svc2"
+	if err := h.sched.Sync([]*agentv1.ServiceSpec{app, cronSvc, plain}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"svc1": docker.NoNetwork, "c1": docker.NoNetwork, "svc2": docker.ProjectNetwork("proj1")}
+	for _, req := range []*agentv1.RunCronNowRequest{{ServiceId: "svc1", CronJobId: "j1"}, {ServiceId: "c1"}, {ServiceId: "svc2", CronJobId: "j2"}} {
+		if _, err := h.sched.RunNow(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		h.report()
+	}
+	specs := h.runner.Specs()
+	if len(specs) != 3 {
+		t.Fatalf("%d runs", len(specs))
+	}
+	for _, s := range specs {
+		svc := s.Labels[docker.LabelService]
+		if s.Network != want[svc] {
+			t.Errorf("%s: network %q, want %q", svc, s.Network, want[svc])
+		}
+		if s.Network == docker.NoNetwork && (len(s.Aliases) > 0 || len(s.ExtraNetworks) > 0) {
+			t.Errorf("%s: aliases %v, extra networks %v", svc, s.Aliases, s.ExtraNetworks)
+		}
+	}
+}

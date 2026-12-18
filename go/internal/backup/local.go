@@ -633,7 +633,7 @@ func (l *Local) helperSpec(spec *agentv1.ServiceSpec, job dbJob, what string) (j
 		Cmd:        helperCmd(job),
 		Env:        job.env,
 		Labels:     jobrun.Labels(jobrun.OwnerOf(spec), jobrun.RoleBackup, map[string]string{jobrun.LabelRun: what}),
-		Network:    jobrun.ProjectNetwork(spec),
+		Network:    jobrun.ServiceNetwork(spec),
 	}
 	if job.volumes {
 		binds, err := jobrun.VolumeBinds(l.opts.Layout, spec)

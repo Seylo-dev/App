@@ -372,7 +372,7 @@ func (w *worker) pass(ctx context.Context) (gone bool) {
 
 	var target, others []docker.Container
 	for _, c := range list {
-		if w.hashOf(c.ID, c.Labels, spec, hash) == hash && !w.dnsOutdated(spec, c) {
+		if w.hashOf(c.ID, c.Labels, spec, hash) == hash && !w.dnsOutdated(spec, c) && !networkOutdated(spec, c) {
 			target = append(target, c)
 		} else {
 			others = append(others, c)
@@ -417,7 +417,8 @@ func (w *worker) pass(ctx context.Context) (gone bool) {
 // turning the cache on or off, a restart or a resync alone recreates
 // nothing.
 func (w *worker) dnsOutdated(spec *agentv1.ServiceSpec, c docker.Container) bool {
-	if w.r.o.DNS == nil || docker.IsPanelService(spec.GetId(), spec.GetProtected()) {
+	if w.r.o.DNS == nil || docker.IsPanelService(spec.GetId(), spec.GetProtected()) || docker.HasNoNetwork(spec) {
+		// A container without a network asks no DNS server at all.
 		return false
 	}
 	gen := spec.GetGeneration()
@@ -429,6 +430,16 @@ func (w *worker) dnsOutdated(spec *agentv1.ServiceSpec, c docker.Container) bool
 		return !dns.CacheOn
 	}
 	return len(dns.Servers) > 0
+}
+
+// networkOutdated: spec runs without a network but c was created with
+// one. Only a container Docker made with --network none serves such a
+// spec, whatever its hash says: Docker keeps that one off every other
+// network for good. One made with a network (by an agent that kept the
+// field as an unknown one, so the hash matches) would go on reaching the
+// project, so a deploy replaces it like a changed spec.
+func networkOutdated(spec *agentv1.ServiceSpec, c docker.Container) bool {
+	return docker.HasNoNetwork(spec) && c.NetworkMode != docker.NoNetwork
 }
 
 // waitingFor returns the first compose dependency that is not running.
@@ -661,7 +672,7 @@ func (w *worker) createInstances(ctx context.Context, spec *agentv1.ServiceSpec,
 	for _, rep := range reps {
 		cs := containerSpec(spec, image, gen, rep, hash, binds, mounts)
 		cs.Init = initOn
-		if w.r.o.DNS != nil && !docker.IsPanelService(spec.GetId(), spec.GetProtected()) {
+		if w.r.o.DNS != nil && !docker.IsPanelService(spec.GetId(), spec.GetProtected()) && cs.Network != docker.NoNetwork {
 			cs.DNS = w.r.o.DNS()
 		}
 		cs.Name += suffix
@@ -680,7 +691,12 @@ func (w *worker) createInstances(ctx context.Context, spec *agentv1.ServiceSpec,
 	return out, nil
 }
 
+// ensureNetwork creates spec's project network. A service without a
+// network joins none, so it makes none either.
 func (w *worker) ensureNetwork(ctx context.Context, spec *agentv1.ServiceSpec) error {
+	if docker.HasNoNetwork(spec) {
+		return nil
+	}
 	name := docker.ProjectNetwork(spec.GetProjectId())
 	labels := map[string]string{docker.LabelProject: spec.GetProjectId()}
 	if err := w.r.o.Docker.EnsureNetwork(ctx, name, w.r.scoped(labels)); err != nil {
