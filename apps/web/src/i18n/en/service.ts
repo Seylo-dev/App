@@ -23,6 +23,8 @@ export default {
   none: "None",
   automatic: "Automatic",
   unsavedChanges: "Unsaved changes",
+  /** The link from a "No network" line to the Advanced tab's Network card. */
+  networkSettings: "Network settings",
   notBuilt: {
     title: "Not available yet",
     body: "The panel does not answer this yet. It shows up here as soon as it does.",

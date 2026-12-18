@@ -1,10 +1,11 @@
 // The Advanced tab: health check and deploy strategy, crash policy (with
 // the fixed 5 second wait), replicas per node and sticky sessions, moving
 // to another node (move-card.tsx), resource limits (all off by default),
-// container settings and ports, a cron service's schedule, and the
-// maintenance page. A database's has the move, its limits and its command
-// (both saved with a restart) and its crash policy: its engine sets the
-// rest.
+// container settings and ports, a cron service's schedule, its network
+// (network-card.tsx), and the maintenance page. A database's has the move,
+// its limits and its command (both saved with a restart) and its crash
+// policy: its engine sets the rest. Without a network the ports and the TCP
+// and HTTP checks are off, with a line saying why.
 
 import { builds, databases, deployments, type OpInput, services } from "@seylo/ops";
 import { useOp, useOpMutation } from "@seylo/ops/react";
@@ -26,6 +27,7 @@ import { MaintenanceCard } from "../domains/access-cards";
 import { Field, FieldGrid, parseIntOrNull, ToggleRow } from "../field";
 import { volumesOf } from "../files/volumes";
 import { useInvalidate } from "../invalidate";
+import { hasNoNetwork } from "../network";
 import { MutationError, retryOp } from "../op-state";
 import { servicePort } from "../service-port";
 import { isDatabaseKind } from "../status";
@@ -34,6 +36,7 @@ import { joinArgs, splitArgs } from "./args";
 import { defaultCheckText } from "./default-check";
 import { mainPortNote } from "./main-port";
 import { MoveCard } from "./move-card";
+import { NetworkCard } from "./network-card";
 
 type HealthCheck = NonNullable<ServiceDetail["healthCheck"]>;
 type ProbeType = "default" | HealthCheck["probe"]["type"];
@@ -68,6 +71,7 @@ export function AdvancedPage({ service }: { service: ServiceDetail }) {
       {service.kind !== "cron" && !isPanelService(service) && <PlacementCard service={service} />}
       {!isPanelService(service) && <MoveCard service={service} />}
       <ResourcesCard service={service} />
+      {runs && !isPanelService(service) && <NetworkCard service={service} />}
       {runs && <ContainerCard service={service} />}
       {service.kind === "app" && <MaintenanceCard service={service} />}
     </div>
@@ -90,6 +94,9 @@ function HealthCard({ service }: { service: ServiceDetail }) {
   const [mode, setMode] = useState(service.deploy.mode);
   const [healthTimeout, setHealthTimeout] = useState(String(service.deploy.healthTimeoutSeconds));
   const save = useOpMutation(services.setHealthCheck, { onSuccess: useSaved() });
+  // Without a network nothing can dial the container: only a command (or the default) checks it.
+  const noNetwork = hasNoNetwork(service);
+  const dials = (p: ProbeType) => p === "tcp" || p === "http";
 
   const submit = () => {
     const n = (s: string, d: number) => parseIntOrNull(s) ?? d;
@@ -138,7 +145,7 @@ function HealthCard({ service }: { service: ServiceDetail }) {
             </SelectTrigger>
             <SelectContent>
               {(["default", "tcp", "http", "command"] as const).map((p) => (
-                <SelectItem key={p} value={p}>
+                <SelectItem key={p} value={p} disabled={noNetwork && dials(p) && type !== p}>
                   {t(`serviceAdvanced.health.probes.${p}`)}
                 </SelectItem>
               ))}
@@ -180,6 +187,11 @@ function HealthCard({ service }: { service: ServiceDetail }) {
           </Field>
         )}
       </div>
+      {noNetwork && (
+        <p className="m-0 text-[12.5px] text-muted-foreground" data-testid="health-no-network">
+          {t("serviceAdvanced.health.noNetwork")}
+        </p>
+      )}
       {type === "default" && <DefaultCheck service={service} />}
       {type !== "default" && (
         <FieldGrid className="grid-cols-2 md:grid-cols-4">
@@ -561,6 +573,10 @@ function ContainerCard({ service }: { service: ServiceDetail }) {
   const [init, setInit] = useState<InitProcess>(c.init ?? "auto");
   const [ports, setPorts] = useState<Port[]>(service.ports);
   const save = useOpMutation(services.update, { onSuccess: useSaved() });
+  // A service without a network takes no ports (the panel refuses them): only taking away ones it still has.
+  const noNetwork = hasNoNetwork(service);
+  const portList = ports.filter((p) => p.containerPort > 0);
+  const sendPorts = !(noNetwork && portList.length === 0 && service.ports.length === 0);
   const input: OpInput<typeof services.update> = {
     serviceId: service.id,
     container: {
@@ -572,7 +588,7 @@ function ContainerCard({ service }: { service: ServiceDetail }) {
       stopGraceSeconds: parseIntOrNull(grace) ?? 10,
       init,
     },
-    ports: ports.filter((p) => p.containerPort > 0),
+    ...(sendPorts ? { ports: portList } : {}),
   };
   // What points at the main port follows it (services.update): an app's own ports, not the panel's.
   const mainPort = service.kind === "app" && !service.parentId && !isPanelService(service) ? mainPortNote(service, ports) : null;
@@ -632,7 +648,9 @@ function ContainerCard({ service }: { service: ServiceDetail }) {
       </div>
       <div className="flex flex-col gap-2 border-t border-divider pt-4">
         <span className="text-[13px] font-medium text-ink-strong">{t("serviceAdvanced.container.ports")}</span>
-        <span className="text-xs text-muted-foreground">{t("serviceAdvanced.container.portsHint")}</span>
+        <span className="text-xs text-muted-foreground">
+          {noNetwork ? t("serviceAdvanced.container.noNetworkPorts") : t("serviceAdvanced.container.portsHint")}
+        </span>
         {ports.map((p, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: unsaved form rows have no id
           <div key={`${i}-${p.protocol}`} className="flex items-center gap-2">
@@ -640,11 +658,13 @@ function ContainerCard({ service }: { service: ServiceDetail }) {
               className="w-32 font-mono"
               inputMode="numeric"
               aria-label={t("serviceDomains.form.port")}
+              disabled={noNetwork}
               value={p.containerPort || ""}
               onChange={(e) => setPorts(ports.map((x, j) => (j === i ? { ...x, containerPort: Number(e.target.value) || 0 } : x)))}
             />
             <Select
               value={p.protocol}
+              disabled={noNetwork}
               onValueChange={(v) => setPorts(ports.map((x, j) => (j === i ? { ...x, protocol: v as Port["protocol"] } : x)))}
             >
               <SelectTrigger className="w-24" aria-label={t("serviceAdvanced.container.protocol")}>
@@ -671,7 +691,12 @@ function ContainerCard({ service }: { service: ServiceDetail }) {
             {mainPort}
           </p>
         )}
-        <Button size="sm" className="self-start" onClick={() => setPorts([...ports, { containerPort: 0, protocol: "tcp" }])}>
+        <Button
+          size="sm"
+          className="self-start"
+          disabled={noNetwork}
+          onClick={() => setPorts([...ports, { containerPort: 0, protocol: "tcp" }])}
+        >
           <IconPlus size={14} />
           {t("serviceAdvanced.container.addPort")}
         </Button>

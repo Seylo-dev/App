@@ -20,7 +20,7 @@ import { t } from "../../../i18n/t";
 import { errorMessage } from "../../../lib/api";
 import { describeCron, schedulePresets } from "../cron-text";
 import { Field, parseIntOrNull, ToggleRow } from "../field";
-import { volumesOf } from "../files/volumes";
+import { ownerOf, volumesOf } from "../files/volumes";
 import { formatBytes } from "../format";
 import { useInvalidate } from "../invalidate";
 import { MutationError } from "../op-state";
@@ -68,7 +68,8 @@ export function PolicyForm({
 }) {
   const isDb = isDatabaseKind(service.kind);
   const engine = isDb ? selectEngine(service.kind) : null;
-  const volumes = volumesOf(service);
+  // A volume mounted from another service is backed up by its owner, so it is not offered here (an existing schedule keeps it).
+  const volumes = volumesOf(service).filter((v) => !ownerOf(v) || v.id === policy?.volumeId);
   const [target, setTarget] = useState<string>(
     policy ? (policy.target === "database" ? "database" : (policy.volumeId ?? "")) : isDb ? "database" : (volumes[0]?.id ?? ""),
   );

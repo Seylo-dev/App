@@ -24,6 +24,8 @@ export default {
     emptyDescription: "The clone gets the same volumes, with nothing in them.",
     copy: "Copy data",
     copyDescription: "The clone starts with a copy of what is in {volumes}.",
+    /** A volume the source mounts from another service (clonePreview volumes[].sharedFrom): a clone never shares one. */
+    sharedFrom: "{name} is mounted from {owner}. The clone gets a volume of its own instead, empty or with a copy of the data.",
     stopSource: "Stop {name} while its data is copied (recommended for a consistent copy)",
     alwaysStops: "{name} stops while its data is copied and starts again afterwards.",
     blocked: {

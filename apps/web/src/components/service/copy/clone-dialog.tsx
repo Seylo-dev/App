@@ -4,7 +4,9 @@
 // on push (the source's setting to start with). services.clonePreview says
 // what comes along for this person (their permissions decide whether the
 // environment and the data can be copied); services.clone creates the
-// stopped copy. Opened from a list row it has only the service's summary:
+// stopped copy. A volume the source mounts from another service becomes the
+// clone's own (a clone never shares one); the dialog says so per volume.
+// Opened from a list row it has only the service's summary:
 // the source settings come from services.get (cached on the service page),
 // and Clone waits for them.
 
@@ -207,6 +209,14 @@ export function CloneDialog({
                       }
                     />
                   </RadioGroup>
+                  {p.volumes.map(
+                    (v) =>
+                      v.sharedFrom && (
+                        <p key={v.name} className="m-0 text-[12.5px] text-muted-foreground" data-testid="shared-from">
+                          {t("serviceCopy.clone.sharedFrom", { name: v.name, owner: v.sharedFrom })}
+                        </p>
+                      ),
+                  )}
                   {data === "copy" &&
                     (p.data.alwaysStops ? (
                       <p className="m-0 text-[12.5px] text-muted-foreground">

@@ -212,6 +212,8 @@ export default {
     applyDeletes: "These members are deleted with their volumes: {names}. Type the stack name to confirm.",
     volumes: { one: "{count} volume", other: "{count} volumes" },
     dependsOn: "after {names}",
+    /** A member whose file sets network_mode: none (MemberPreview.network). */
+    noNetwork: "No network",
     action: { create: "New", update: "Changed", delete: "Deleted", unchanged: "Same" },
     hidden:
       "The pasted file holds the members' environment values, so it is shown only to people with the Env view permission on the stack and all of its members.",

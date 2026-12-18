@@ -29,6 +29,7 @@ import { AddDomainDialog } from "../domains/domain-dialogs";
 import { NoRouteChip } from "../domains/no-route";
 import { formatBytes, formatClock, formatPercent, formatRelative } from "../format";
 import { KindBadge } from "../kind-badge";
+import { hasNoNetwork } from "../network";
 import { OpErrorNote, retryOp } from "../op-state";
 import { CloneNetworkHint, PrivateRepoHint } from "../private-repo-hint";
 import { TerminalSkeleton } from "../service-skeletons";
@@ -423,6 +424,8 @@ export function DomainsPanel({ service }: { service: ServiceDetail }) {
   const [adding, setAdding] = useState(false);
   // Mounted once first opened (and kept, so it can close with its animation): the Overview pays nothing for it before.
   const [dialogUsed, setDialogUsed] = useState(false);
+  // Without a network nothing can reach it, and the panel refuses new domains (noNetwork).
+  const noNetwork = hasNoNetwork(service);
   return (
     <Panel
       title={t("service.tabs.domains")}
@@ -433,9 +436,10 @@ export function DomainsPanel({ service }: { service: ServiceDetail }) {
             setDialogUsed(true);
             setAdding(true);
           }}
+          disabled={noNetwork}
           aria-label={t("serviceDomains.add")}
-          title={t("serviceDomains.add")}
-          className="flex size-7 cursor-pointer items-center justify-center rounded-chip border-0 bg-transparent p-0 text-ink-faint transition-colors duration-200 hover:bg-muted hover:text-foreground"
+          title={noNetwork ? t("serviceDomains.noNetwork.add") : t("serviceDomains.add")}
+          className="flex size-7 cursor-pointer items-center justify-center rounded-chip border-0 bg-transparent p-0 text-ink-faint transition-colors duration-200 hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-faint"
         >
           <IconPlus size={15} stroke={2} aria-hidden="true" />
         </button>

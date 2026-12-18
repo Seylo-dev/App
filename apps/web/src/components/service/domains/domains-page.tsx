@@ -3,7 +3,9 @@
 // access. A compose stack or a
 // cron service takes no domains: it shows this tab only for the domains it
 // has from before (service-tabs.ts), each saying where it belongs, with
-// nothing to add.
+// nothing to add. A service without a network (services.setNetwork none)
+// takes no domains, IP:port access, timed exposes or tunnel: Add and the
+// switches that open them are off, with a line saying why.
 
 import { domains } from "@seylo/ops";
 import { useOp, useOpMutation } from "@seylo/ops/react";
@@ -14,6 +16,8 @@ import { IconPlus, IconWorld } from "@tabler/icons-react";
 import { useState } from "react";
 import { t } from "../../../i18n/t";
 import { useInvalidate } from "../invalidate";
+import { hasNoNetwork } from "../network";
+import { NoNetworkNote } from "../no-network-note";
 import { MutationError, OpErrorNote, retryOp } from "../op-state";
 import { RowsSkeleton } from "../service-skeletons";
 import type { ServiceDetail } from "../use-service";
@@ -37,7 +41,9 @@ export function DomainsPage({ service }: { service: ServiceDetail }) {
   const current = editing ? rows.find((d) => d.id === editing.id) : undefined;
   // A stack or a cron service: only its leftover domains, to remove.
   const takesDomains = service.kind !== "compose" && service.kind !== "cron";
-  const suggestion = takesDomains ? list.data?.autoDomainSuggestion : null;
+  // Without a network nothing can reach it: the panel refuses new domains (noNetwork).
+  const noNetwork = hasNoNetwork(service);
+  const suggestion = takesDomains && !noNetwork ? list.data?.autoDomainSuggestion : null;
   const hasAuto = rows.some((d) => d.auto);
 
   return (
@@ -47,12 +53,24 @@ export function DomainsPage({ service }: { service: ServiceDetail }) {
           <h2 className="m-0 text-[15px] font-semibold">{t("serviceDomains.title")}</h2>
           <span className="text-[12.5px] text-muted-foreground">{t("serviceDomains.subtitle")}</span>
           {takesDomains && (
-            <Button size="sm" variant="primary" className="ml-auto" onClick={() => setAdding(true)}>
+            <Button
+              size="sm"
+              variant="primary"
+              className="ml-auto"
+              onClick={() => setAdding(true)}
+              disabled={noNetwork}
+              title={noNetwork ? t("serviceDomains.noNetwork.add") : undefined}
+            >
               <IconPlus size={14} />
               {t("serviceDomains.add")}
             </Button>
           )}
         </div>
+        {takesDomains && noNetwork && (
+          <div className="border-t border-divider bg-raised px-5 py-2.5">
+            <NoNetworkNote service={service} text={t("serviceDomains.noNetwork.domains")} className="text-xs" />
+          </div>
+        )}
         {list.isPending ? (
           <RowsSkeleton rows={3} lead="dot" lines={1} width="w-72" />
         ) : list.isError ? (
@@ -92,7 +110,7 @@ export function DomainsPage({ service }: { service: ServiceDetail }) {
                 <MutationError error={addAuto.error} />
               </div>
             )}
-            {rows.length === 0 && !suggestion && (
+            {rows.length === 0 && !suggestion && !noNetwork && (
               <div className="border-t border-divider">
                 <EmptyState compact title={t("serviceDomains.empty")} description={t("serviceDomains.emptyHint")} />
               </div>

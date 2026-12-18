@@ -9,6 +9,8 @@ export default {
   toSource: "Change the source",
   enabled: "Previews",
   enabledHint: "Turning them off removes the open previews.",
+  /** A service without a network (services.setNetwork none): a preview could not be reached at its domain. */
+  noNetwork: "Previews need a network, and this service has none.",
   sameEnvTitle: "Same environment, same database",
   sameEnvBody:
     "Previews use this service's environment, so they talk to the same database, cache and APIs. Point them at test data if that matters.",

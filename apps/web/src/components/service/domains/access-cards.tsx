@@ -1,6 +1,9 @@
 // The cards under the domain list (Domains.dc.html): first-run IP:port
 // access, maintenance and down pages, the visitor country header, and dev
-// access (timed expose and the Cloudflare tunnel).
+// access (timed expose and the Cloudflare tunnel). Without a network
+// (services.setNetwork none) nothing can reach the service, so opening
+// IP:port access, a timed expose or the tunnel is off with a line saying
+// why; closing what is open still works.
 
 import { countryHeader, exposures, maintenance, type OpOutput, services, tunnels } from "@seylo/ops";
 import { useOp, useOpMutation } from "@seylo/ops/react";
@@ -21,6 +24,8 @@ import { errorMessage } from "../../../lib/api";
 import { Field, SwitchLabel } from "../field";
 import { formatClock, formatDate } from "../format";
 import { useInvalidate } from "../invalidate";
+import { hasNoNetwork } from "../network";
+import { NoNetworkNote } from "../no-network-note";
 import { isNotBuilt, MutationError, OpErrorNote, retryOp } from "../op-state";
 import { servicePort } from "../service-port";
 import { oneHourMore } from "../timed-extend";
@@ -59,6 +64,7 @@ export function FirstRunCard({ service }: { service: ServiceDetail }) {
   const first = access.data?.firstRun;
   const status = first?.status ?? "none";
   const tone = status === "open" ? "green" : status === "redirecting" ? "amber" : "gray";
+  const noNetwork = hasNoNetwork(service);
   return (
     <Panel
       label={t("serviceDomains.firstRun.title")}
@@ -112,11 +118,14 @@ export function FirstRunCard({ service }: { service: ServiceDetail }) {
               <Button
                 size="sm"
                 className="self-start bg-muted shadow-none"
+                // Opening it again needs a network; closing never does.
+                disabled={noNetwork && status === "closed"}
                 onClick={() => set.mutate({ serviceId: service.id, open: status === "closed" })}
               >
                 {status === "closed" ? t("serviceDomains.firstRun.reopen") : t("serviceDomains.firstRun.closeNow")}
               </Button>
             )}
+            {noNetwork && <NoNetworkNote service={service} text={t("serviceDomains.noNetwork.firstRun")} />}
           </>
         )
       )}
@@ -266,6 +275,7 @@ export function DevAccessCard({ service }: { service: ServiceDetail }) {
         <h2 className="m-0 text-[15px] font-semibold">{t("serviceDomains.dev.title")}</h2>
         <span className="text-[12.5px] text-muted-foreground">{t("serviceDomains.dev.hint")}</span>
       </div>
+      {hasNoNetwork(service) && <NoNetworkNote service={service} text={t("serviceDomains.noNetwork.dev")} />}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3.5">
         <TimedExpose service={service} />
         <TunnelCard service={service} />
@@ -303,7 +313,13 @@ function TimedExpose({ service }: { service: ServiceDetail }) {
         <OpenTimedForm service={service} onDone={() => setOpening(false)} />
       ) : (
         access.data && (
-          <Button size="sm" className="self-start" onClick={() => setOpening(true)}>
+          <Button
+            size="sm"
+            className="self-start"
+            onClick={() => setOpening(true)}
+            disabled={hasNoNetwork(service)}
+            title={hasNoNetwork(service) ? t("serviceDomains.noNetwork.add") : undefined}
+          >
             {t("serviceDomains.dev.openNew")}
           </Button>
         )
@@ -441,7 +457,8 @@ function TunnelCard({ service }: { service: ServiceDetail }) {
           size="sm"
           className="ml-auto"
           checked={data?.enabled ?? false}
-          disabled={!data || set.isPending}
+          // Turning it on needs a network; turning it off never does.
+          disabled={!data || set.isPending || (hasNoNetwork(service) && !data.enabled)}
           onCheckedChange={(on) => set.mutate({ serviceId: service.id, enabled: on, mode: currentMode })}
           aria-label={t("serviceDomains.dev.tunnel")}
         />

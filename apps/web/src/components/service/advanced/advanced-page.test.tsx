@@ -162,3 +162,61 @@ test("a database's move in progress stays on the card with its log, with both no
   const spread = await page("postgres", impact(), { placements } as Partial<ServiceDetail>);
   expect(spread).not.toContain(`id="move"`);
 });
+
+test("an app's Network card: the project network or none, what none means, saved for the next deploy", async () => {
+  const out = await page("app", impact({ volumes: [] }), {
+    network: "project",
+    liveNetwork: "project",
+    parentId: null,
+  } as Partial<ServiceDetail>);
+  expect(out).toContain(t("serviceAdvanced.network.title"));
+  expect(out).toContain(t("serviceAdvanced.network.project"));
+  expect(out).toContain(t("serviceAdvanced.network.noneHint"));
+  expect(out).not.toContain(t("serviceAdvanced.network.pending.project"));
+  // Before the Container card, whose ports it decides.
+  expect(out.indexOf(t("serviceAdvanced.network.title"))).toBeLessThan(out.indexOf(t("serviceAdvanced.container.title")));
+  // With network on, ports and the TCP check are as before.
+  expect(out).toContain(t("serviceAdvanced.container.portsHint"));
+  expect(out).not.toContain(t("serviceAdvanced.container.noNetworkPorts"));
+  expect(out).not.toContain(`data-testid="health-no-network"`);
+});
+
+test("without a network: the running version keeps its network until the next deploy, no ports, only a command check", async () => {
+  const out = await page("app", impact({ volumes: [] }), {
+    network: "none",
+    liveNetwork: "project",
+    parentId: null,
+    ports: [],
+  } as Partial<ServiceDetail>);
+  expect(out).toContain(t("serviceAdvanced.network.pending.project"));
+  expect(out).toContain(t("serviceAdvanced.container.noNetworkPorts"));
+  expect(out).not.toContain(t("serviceAdvanced.container.portsHint"));
+  expect(out).toMatch(new RegExp(`<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?</svg>)?${t("serviceAdvanced.container.addPort")}</button>`));
+  expect(out).toContain(`data-testid="health-no-network"`);
+  expect(out).toContain(t("serviceAdvanced.health.noNetwork"));
+
+  // Deployed with none already: nothing pending.
+  const settled = await page("app", impact({ volumes: [] }), {
+    network: "none",
+    liveNetwork: "none",
+    parentId: null,
+    ports: [],
+  } as Partial<ServiceDetail>);
+  expect(settled).not.toContain(t("serviceAdvanced.network.pending.project"));
+  expect(settled).not.toContain(t("serviceAdvanced.network.pending.none"));
+});
+
+test("a compose member shows its network from the compose file, with nothing to save; a database has no Network card", async () => {
+  const member = await page("app", impact({ volumes: [] }), {
+    network: "none",
+    liveNetwork: "none",
+    parentId: "svcmonitoring0a6",
+    ports: [],
+  } as Partial<ServiceDetail>);
+  expect(member).toContain(t("serviceAdvanced.network.member"));
+  expect(member).toContain(`href="/p/projacmeshop0001/s/svcmonitoring0a6/source"`);
+  expect(member).toMatch(/role="radiogroup"[^>]*data-disabled=""/);
+
+  const db = await page("postgres");
+  expect(db).not.toContain(t("serviceAdvanced.network.title"));
+});

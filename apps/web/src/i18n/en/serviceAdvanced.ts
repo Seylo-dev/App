@@ -30,6 +30,8 @@ export default {
     statusHint: "0 = any 2xx or 3xx",
     command: "Command",
     commandHint: "Exit code 0 is healthy.",
+    /** A service without a network (Network card): nothing could dial its address. */
+    noNetwork: "TCP and HTTP checks need a network, and this service has none. Use a command in the container, or the default.",
     interval: "Every (seconds)",
     timeout: "Timeout (seconds)",
     startPeriod: "Grace after start (seconds)",
@@ -201,6 +203,33 @@ export default {
       "The domains, IP:port access and Cloudflare tunnel on port {from} move to {to} when you save. A domain on another port stays.",
     protocol: "Protocol",
     addPort: "Add port",
+    noNetworkPorts: "No ports without a network: nothing could connect to them. Turn the network on in the Network card to add one.",
+  },
+  network: {
+    title: "Network",
+    description: "Whether this service can talk to anything.",
+    label: "Network",
+    project: "Project network",
+    projectHint: "Other services of the project reach it by its name, and it reaches them, the node and the internet.",
+    none: "No network",
+    noneHint:
+      "It reaches nothing: not other services, the node or the internet, and nothing reaches it. Logs, metrics, Console, Shell and Files keep working. Its health check can only be a command, the image's HEALTHCHECK, or the process running.",
+    /** The running version keeps the network it started with until the next deploy (ServiceDetail.liveNetwork). */
+    pending: {
+      project: "The running version still has the project network until the next deploy.",
+      none: "The running version still runs without a network until the next deploy.",
+    },
+    inUse: "Remove what needs a network first:",
+    blockers: {
+      domains: "Its domains (Domains tab)",
+      ports: "Its ports (Container card)",
+      exposures: "IP:port access and timed exposes (Domains tab)",
+      tunnel: "The Cloudflare tunnel (Domains tab)",
+      previews: "Pull request previews (Previews tab)",
+      healthCheck: "The TCP or HTTP health check: use a command, or the default",
+    },
+    member: "A compose member's network comes from its stack's compose file: network_mode: none runs it without one.",
+    memberLink: "Open the compose file",
   },
   cron: {
     title: "Schedule",

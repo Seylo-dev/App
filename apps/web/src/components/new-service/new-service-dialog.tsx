@@ -23,6 +23,7 @@ import { boxes, compose, databases, deployments, dockerHub, github, OpError, typ
 import { useOp, useOpClient, useOpMutation } from "@seylo/ops/react";
 import { Button } from "@seylo/ui/components/button";
 import { Checkbox } from "@seylo/ui/components/checkbox";
+import { Chip } from "@seylo/ui/components/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@seylo/ui/components/dialog";
 import { Input, Label } from "@seylo/ui/components/input";
 import { RadioCard, RadioGroup } from "@seylo/ui/components/radio-group";
@@ -874,6 +875,11 @@ function ComposePreviewList({ preview }: { preview: ComposePreview }) {
             {t("format.separator")}
             <span className="font-mono text-[12px]">{member.image}</span>
           </span>
+          {member.network === "none" && (
+            <Chip tone="amber" className="shrink-0">
+              {t("serviceSource.compose.noNetwork")}
+            </Chip>
+          )}
         </span>
       ))}
       {preview.warnings.map((warning) => (

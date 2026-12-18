@@ -1,6 +1,8 @@
 // The Previews tab: PR previews on/off (turning them on needs an explicit
 // "same environment = same database" acknowledgement), their domain
-// pattern and limit, and the list of previews with their status.
+// pattern and limit, and the list of previews with their status. A
+// service without a network (services.setNetwork none) cannot turn them
+// on: the switch is off with a line saying why.
 
 import { type OpOutput, previews } from "@seylo/ops";
 import { useOp, useOpMutation } from "@seylo/ops/react";
@@ -22,6 +24,8 @@ import { errorMessage } from "../../../lib/api";
 import { CheckLabel, Field, parseIntOrNull, ToggleRow } from "../field";
 import { formatRelative, shortSha } from "../format";
 import { useInvalidate } from "../invalidate";
+import { hasNoNetwork } from "../network";
+import { NoNetworkNote } from "../no-network-note";
 import { isNotBuilt, MutationError, OpErrorNote, retryOp } from "../op-state";
 import { CardSaveBar } from "../save-bar";
 import { RowsSkeleton } from "../service-skeletons";
@@ -80,6 +84,8 @@ function SettingsCard({ service, data }: { service: ServiceDetail; data: Setting
     onError: (error) => toast.error(isNotBuilt(error) ? t("service.notBuilt.title") : errorMessage(error, t("service.actionFailed"))),
   });
   const s = data.settings;
+  // Turning them on needs a network (a preview is reached at its domain); turning them off never does.
+  const noNetwork = hasNoNetwork(service) && !s.enabled;
 
   return (
     <SectionCard title={t("servicePreviews.title")} description={t("servicePreviews.description")}>
@@ -98,12 +104,13 @@ function SettingsCard({ service, data }: { service: ServiceDetail; data: Setting
             control={
               <Switch
                 checked={s.enabled}
-                disabled={update.isPending}
+                disabled={update.isPending || noNetwork}
                 onCheckedChange={(on) => (on ? setConfirm(true) : update.mutate({ serviceId: service.id, enabled: false }))}
                 aria-label={t("servicePreviews.enabled")}
               />
             }
           />
+          {noNetwork && <NoNetworkNote service={service} text={t("servicePreviews.noNetwork")} />}
           <Callout tone="warning" title={t("servicePreviews.sameEnvTitle")}>
             {t("servicePreviews.sameEnvBody")}
           </Callout>

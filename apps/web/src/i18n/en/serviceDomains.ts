@@ -217,6 +217,13 @@ export default {
     to: "To",
     addRedirect: "Add redirect",
   },
+  /** A service without a network (services.setNetwork none): nothing can reach it, so the panel refuses these. */
+  noNetwork: {
+    domains: "No network: nothing can reach this service, so it takes no domains.",
+    add: "No network: nothing can reach this service.",
+    firstRun: "No network: IP:port access stays off.",
+    dev: "No network: nothing can reach this service, so timed exposes and the tunnel stay off.",
+  },
   firstRun: {
     title: "IP and port access",
     answersOn: "New services answer on",

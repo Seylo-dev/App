@@ -130,6 +130,7 @@ function ComposeEditor({ service, initial }: { service: ServiceDetail; initial: 
               <span className="font-mono text-xs text-muted-foreground">{m.image}</span>
               {m.ports.length > 0 && <span className="font-mono text-xs text-muted-foreground">:{m.ports.join(", :")}</span>}
               {m.volumes.length > 0 && <Chip tone="gray">{t("serviceSource.compose.volumes", { count: m.volumes.length })}</Chip>}
+              {m.network === "none" && <Chip tone="amber">{t("serviceSource.compose.noNetwork")}</Chip>}
               {m.dependsOn.length > 0 && (
                 <span className="ml-auto text-xs text-muted-foreground">
                   {t("serviceSource.compose.dependsOn", { names: m.dependsOn.join(", ") })}

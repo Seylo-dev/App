@@ -1,7 +1,9 @@
 // The Files popup of a volume: browse folders, edit text files in Monaco,
 // upload and download through tickets (any size), new folder, rename,
 // permissions, compress, extract and delete. Paths are relative to the
-// volume root; the node resolves them so nothing can leave the volume.
+// volume root; the node resolves them so nothing can leave the volume. A
+// volume mounted from another service is opened by this service's id and
+// the volume's name too: the panel resolves the owner's folder.
 
 import { files, type OpOutput } from "@seylo/ops";
 import { useOp, useOpClient, useOpMutation } from "@seylo/ops/react";
@@ -40,6 +42,7 @@ import { useInvalidate } from "../invalidate";
 import { isNotBuilt, MutationError, OpErrorNote, retryOp } from "../op-state";
 import type { ServiceDetail } from "../use-service";
 import { isArchive, joinPath, languageFor, parentPath, parseOctal, pathCrumbs } from "./file-kinds";
+import { ownerOf, sharedWithOthers, volumesOf } from "./volumes";
 
 type Entry = OpOutput<typeof files.list>["entries"][number];
 type Prompt =
@@ -73,13 +76,14 @@ function Browser({ service, volume }: { service: ServiceDetail; volume: string }
   const [path, setPath] = useState("");
   const [open, setOpen] = useState<Entry | null>(null);
   const root = { serviceId: service.id, volume, ...(nodeId ? { nodeId } : {}) };
+  const description = volumeDescription(service, volume);
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 border-b border-divider px-5 pt-[18px] pb-3.5 pr-14">
         <div className="flex min-w-0 flex-col gap-1">
           <DialogTitle>{t("serviceStorage.files.title", { volume })}</DialogTitle>
-          <DialogDescription>{t("serviceStorage.files.description")}</DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </div>
         {service.placements.length > 1 && (
           <Select value={nodeId} onValueChange={setNodeId}>
@@ -106,6 +110,17 @@ function Browser({ service, volume }: { service: ServiceDetail; volume: string }
 }
 
 type Root = { serviceId: string; volume: string; nodeId?: string };
+
+/** Whose folder it is when another service sees it too: changes reach them all. */
+function volumeDescription(service: ServiceDetail, name: string): string {
+  const volume = volumesOf(service).find((v) => v.name === name);
+  if (!volume) return t("serviceStorage.files.description");
+  const owner = ownerOf(volume);
+  if (owner) return t("serviceStorage.files.ownerDescription", { owner: owner.name });
+  const others = sharedWithOthers(volume);
+  if (others.length > 0) return t("serviceStorage.files.sharedDescription", { names: others.map((s) => s.name).join(", ") });
+  return t("serviceStorage.files.description");
+}
 
 function Listing({ root, path, onPath, onOpen }: { root: Root; path: string; onPath: (p: string) => void; onOpen: (e: Entry) => void }) {
   const list = useOp(files.list, { ...root, path }, { retry: retryOp });
