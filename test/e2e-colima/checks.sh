@@ -71,12 +71,13 @@ TITLES=(
   "Database version: patch update and a MongoDB major upgrade keep the data"
   "Move a Postgres with rows B -> C: rows, stored password, TLS exposure on C with the same allowed IPs, an app on C reconnects, backup on C, B drops its copy"
   "DNS cache on B: ACTIVE, an app gets it first with fallbacks, hits count, lookups through an agent restart, off and a redeploy drop it"
+  "Shared volume + no network on B: admin and builder trade jobs through admin's volume; builder reaches no service, node or internet while admin does; rolling redeploy, logs; delete and move refused"
 )
 # The highest check number. Check 31 gives the panel a domain and puts
 # everything back afterwards; it runs last (after 32..41) so a failed
 # cleanup cannot spoil the others. Checks 39, 40 and 41 put back what they
 # change too.
-LAST=45
+LAST=46
 DOMAIN_CHECK=31
 
 CUR=
@@ -4979,6 +4980,123 @@ check_45() {
 
   on_node b "rm -f /root/e2e-p45-lookups.sh /root/e2e-p45-loop.txt" || true
   delete_service e2e-dnscache dnsapp
+}
+
+check_46() {
+  need_key || return 3
+  local nb pid redis admin builder out st c ca cb rip bip dep dep2 nm nets lines a
+  nb=$(node_id b)
+  [ -n "$nb" ] || { blocked "node B is not joined"; return 3; }
+  op_is_query services.volumeChoices || { blocked "this build has no services.volumeChoices"; return 3; }
+  # p46_c <service>: its running container on B. p46_in <container> <command>: runs it there as its user (1000).
+  p46_c() { on_node b "docker ps -q --filter label=$SLUG.service=$1 | head -1"; }
+  p46_in() { on_node b "docker exec $1 sh -c '$2'"; }
+  # p46_reaches <container> <host> <port>: a TCP connection from the container gets through in 3 seconds.
+  p46_reaches() { p46_in "$1" "nc -z -w 3 $2 $3"; }
+  p46_out() { p46_in "$ca" "test -s /data/builds/out/$1.json"; }
+  p46_fresh() { [ "$(p46_in "$ca" "cat /data/builds/heartbeat.json")" != "$1" ]; }
+  p46_logged() { [ "$(api logs.search "{\"serviceId\":\"$builder\",\"query\":\"built\",\"limit\":20}" | jq '.entries | length')" -ge 1 ]; }
+  for a in builder admin redis; do delete_service e2e-isolate "$a"; done
+  pid=$(project_id e2e-isolate)
+
+  # Another service of the project the builder must not reach, and the admin (a control: it must reach it).
+  redis=$(image_service e2e-isolate redis b redis:7-alpine 6379) || { bad "services.create redis failed"; return 1; }
+  admin=$(image_service e2e-isolate admin b busybox:1.37 "" '{"deployNow":false,"container":{"command":["sh","-c","sleep 86400"],"user":"1000:1000"}}') ||
+    { bad "services.create admin failed"; return 1; }
+  api services.setVolumes "{\"serviceId\":\"$admin\",\"volumes\":[{\"name\":\"builds\",\"mountPath\":\"/data/builds\"}]}" >/dev/null || bad "admin's volume"
+  api deployments.deploy "{\"serviceId\":\"$admin\"}" >/dev/null || bad "deploying admin failed"
+  st=$(wait_deploy "$redis" 300)
+  expect "redis live on B ($st)" test "$st" = live
+  st=$(wait_deploy "$admin" 300)
+  expect "admin live on B ($st)" test "$st" = live
+  ca=$(p46_c "$admin")
+  # A new volume folder is root's (755) unless the image has that folder: the documented fix, Files > chmod on the owner's volume.
+  expect "user 1000 cannot write the new volume yet" fails p46_in "$ca" "touch /data/builds/probe"
+  expect "files.chmod 777 on admin's builds" api files.chmod "{\"serviceId\":\"$admin\",\"volume\":\"builds\",\"path\":\"\",\"mode\":511}"
+  expect "admin (1000) makes in/ and out/" p46_in "$ca" "mkdir -p /data/builds/in /data/builds/out"
+
+  # The builder: no port, the same user, a loop that answers every job in in/ with one in out/ and a heartbeat every 2 s.
+  builder=$(image_service e2e-isolate builder b busybox:1.37 "" '{"deployNow":false,"container":{"user":"1000:1000","command":["sh","-c","echo builder started; while true; do date +%s > /data/builds/heartbeat.json; for f in /data/builds/in/*.json; do [ -e \"$f\" ] || continue; n=$(basename \"$f\"); echo built > /data/builds/out/$n; rm -f \"$f\"; echo \"built $n\"; done; sleep 2; done"]}}') ||
+    { bad "services.create builder failed"; return 1; }
+  out=$(api services.volumeChoices "{\"serviceId\":\"$builder\"}") || bad "services.volumeChoices failed"
+  ev "builder's choices: $(printf '%s' "$out" | jq -c '[.choices[] | {ownerName, name, mounted, blockedBy}]')"
+  expect "it may mount admin's builds" jq_ok "$out" '[.choices[] | select(.ownerName=="admin" and .name=="builds" and .blockedBy==null)] | length == 1'
+  out=$(api services.setVolumes "{\"serviceId\":\"$builder\",\"volumes\":[{\"name\":\"builds\",\"mountPath\":\"/data/builds\",\"ownerServiceId\":\"$admin\"}]}") ||
+    bad "mounting admin's volume in builder failed"
+  out=$(api services.setHealthCheck "{\"serviceId\":\"$builder\",\"healthCheck\":{\"probe\":{\"type\":\"command\",\"command\":[\"test\",\"-f\",\"/data/builds/heartbeat.json\"]},\"intervalSeconds\":5,\"timeoutSeconds\":3,\"startPeriodSeconds\":5,\"failureThreshold\":3}}") ||
+    bad "builder's command health check"
+  out=$(api services.setNetwork "{\"serviceId\":\"$builder\",\"network\":\"none\"}") || { bad "services.setNetwork none failed"; return 1; }
+  expect "setNetwork says none, live on the network until a deploy ($(printf '%s' "$out" | jq -c .))" jq_ok "$out" '.network == "none"'
+  out=$(api deployments.deploy "{\"serviceId\":\"$builder\"}") || bad "deploying builder failed"
+  dep=$(printf '%s' "$out" | jq -r '.deployment.id // .id // empty')
+  st=$(wait_deploy "$builder" 300 "$dep")
+  expect "builder live on B with its command health check ($st)" test "$st" = live
+  [ "$st" = live ] || { deploy_log_tail "$builder" "$dep" 40 >>"$RES/$CUR.log" 2>&1 || true; return 1; }
+  out=$(api services.get "{\"serviceId\":\"$builder\"}")
+  expect "services.get: network none, liveNetwork none, builds from admin" jq_ok "$out" \
+    '.network == "none" and .liveNetwork == "none" and (.volumes[] | select(.name=="builds") | .owner.name == "admin")'
+  out=$(api services.get "{\"serviceId\":\"$admin\"}")
+  expect "admin's builds is shared with builder" jq_ok "$out" '[.volumes[] | select(.name=="builds") | .sharedWith[].name] | index("builder") != null'
+
+  cb=$(p46_c "$builder")
+  nm=$(on_node b "docker inspect -f '{{.HostConfig.NetworkMode}}' $cb")
+  nets=$(on_node b "docker inspect -f '{{json .NetworkSettings.Networks}}' $cb")
+  ev "builder's container $cb: NetworkMode $nm, networks $(printf '%s' "$nets" | jq -c 'keys')"
+  expect "builder's container runs with --network none" test "$nm" = none
+  expect "and is on no other network" jq_ok "$nets" 'keys == ["none"]'
+  expect "it has no interface but loopback" test "$(p46_in "$cb" "ls /sys/class/net" | tr -d '[:space:]')" = lo
+  expect "both mount the same folder on B" test "$(on_node b "docker inspect -f '{{range .Mounts}}{{if eq .Destination \"/data/builds\"}}{{.Source}}{{end}}{{end}}' $cb")" = \
+    "$(on_node b "docker inspect -f '{{range .Mounts}}{{if eq .Destination \"/data/builds\"}}{{.Source}}{{end}}{{end}}' $ca")"
+
+  # Egress: the admin (same node, project network) reaches redis, the node and the internet; the builder none of them.
+  rip=$(on_node b "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' $(p46_c "$redis")" | awk '{print $1}')
+  bip=$(node_ip b)
+  ev "redis at $rip, node B at $bip"
+  expect "control: admin reaches redis by name" p46_reaches "$ca" redis 6379
+  expect "control: admin reaches redis by address" p46_reaches "$ca" "$rip" 6379
+  expect "control: admin reaches node B ($bip:80)" p46_reaches "$ca" "$bip" 80
+  expect "control: admin reaches the internet (1.1.1.1:443)" p46_reaches "$ca" 1.1.1.1 443
+  expect "builder cannot resolve redis" fails p46_in "$cb" "nslookup redis"
+  expect "builder cannot reach redis by address" fails p46_reaches "$cb" "$rip" 6379
+  expect "builder cannot reach node B ($bip:80)" fails p46_reaches "$cb" "$bip" 80
+  expect "builder cannot reach the Docker gateway (172.17.0.1:80)" fails p46_reaches "$cb" 172.17.0.1 80
+  expect "builder cannot reach the internet (1.1.1.1:443)" fails p46_reaches "$cb" 1.1.1.1 443
+  expect "builder cannot resolve a public name" fails p46_in "$cb" "nslookup example.com"
+
+  # The exchange: admin drops a job, builder answers it, the heartbeat moves.
+  p46_in "$ca" "echo j1 > /data/builds/in/j1.json" || bad "admin could not write a job"
+  wait_for 30 "builder's answer to j1" p46_out j1 || true
+  expect "builder answered j1 in out/ through the shared folder" p46_out j1
+  a=$(p46_in "$ca" "cat /data/builds/heartbeat.json")
+  wait_for 15 "a fresh heartbeat" p46_fresh "$a" || true
+  expect "admin sees the heartbeat move ($a -> $(p46_in "$ca" "cat /data/builds/heartbeat.json"))" p46_fresh "$a"
+  expect "the files belong to 1000 on both sides" test "$(p46_in "$ca" "stat -c %u /data/builds/out/j1.json /data/builds/heartbeat.json" | sort -u)" = 1000
+
+  # Rolling redeploy: a new container, still without a network, and the exchange goes on; logs come through.
+  out=$(api deployments.deploy "{\"serviceId\":\"$builder\"}") || bad "redeploying builder failed"
+  dep2=$(printf '%s' "$out" | jq -r '.deployment.id // .id // empty')
+  st=$(wait_deploy "$builder" 300 "$dep2")
+  expect "builder redeployed ($st)" test "$st" = live
+  c=$(p46_c "$builder")
+  expect "a new container ($cb -> $c), also --network none" test -n "$c" -a "$c" != "$cb" -a "$(on_node b "docker inspect -f '{{.HostConfig.NetworkMode}}' $c")" = none
+  cb=$c
+  p46_in "$ca" "echo j2 > /data/builds/in/j2.json" || true
+  wait_for 30 "builder's answer to j2" p46_out j2 || true
+  expect "the new builder answered j2" p46_out j2
+  wait_for 60 "builder's log lines" p46_logged || true
+  lines=$(api logs.search "{\"serviceId\":\"$builder\",\"query\":\"built\",\"limit\":20}" | jq '.entries | length') || lines=0
+  expect "logs.search finds builder's lines ($lines)" test "${lines:-0}" -ge 1
+
+  # Refusals.
+  expect "a domain on builder is refused (noNetwork)" refused_with noNetwork api domains.addAuto "{\"serviceId\":\"$builder\"}"
+  expect "a port on builder is refused (noNetwork)" refused_with noNetwork api services.update "{\"serviceId\":\"$builder\",\"ports\":[{\"containerPort\":80,\"protocol\":\"tcp\"}]}"
+  expect "deleting admin is refused while builder mounts builds (sharedVolume)" refused_with sharedVolume api services.delete "{\"serviceId\":\"$admin\",\"confirmName\":\"admin\"}"
+  expect "moving admin to C is refused (sharedVolume)" refused_with sharedVolume api services.move "{\"serviceId\":\"$admin\",\"toNodeId\":\"$(node_id c)\"}"
+  expect "admin's job files are still there" p46_out j1
+
+  # Unmount, then the owner goes with its data.
+  api services.setVolumes "{\"serviceId\":\"$builder\",\"volumes\":[]}" >/dev/null || bad "unmounting builds from builder failed"
+  for a in builder admin redis; do delete_service e2e-isolate "$a"; done
 }
 
 main() {
