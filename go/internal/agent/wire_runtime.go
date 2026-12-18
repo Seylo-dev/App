@@ -154,14 +154,21 @@ func wireRuntime(reg *Registry, d *Deps) error {
 		return &agentv1.ExportVolumeResponse{SizeBytes: got.Bytes, Entries: got.Entries}, nil
 	})
 	rpc.HandleRaw(reg, "ImportVolume", func(ctx context.Context, req *agentv1.ImportVolumeRequest, s rpc.RawStream) (*agentv1.ImportVolumeResponse, error) {
-		owner := volumeOwner(rt.Current(), req.GetServiceId(), req.GetVolume())
+		desired := rt.Current()
+		owner := volumeOwner(desired, req.GetServiceId(), req.GetVolume())
 		opts := volumes.ImportOptions{
 			Replace:    req.GetReplace(),
 			MaxBytes:   req.GetMaxBytes(),
 			MaxEntries: req.GetMaxEntries(),
 			SHA256:     req.GetSha256(),
 		}
-		n, err := tr.Import(ctx, req.GetServiceId(), owner, req.GetVolume(), opts, s)
+		// An import empties the folder first: never while another service
+		// that mounts it (its owner, or one sharing it) runs here.
+		err := othersRunning(ctx, tr.Running, volumeUsers(desired, owner, req.GetVolume()), req.GetServiceId())
+		var n uint64
+		if err == nil {
+			n, err = tr.Import(ctx, req.GetServiceId(), owner, req.GetVolume(), opts, s)
+		}
 		if err != nil {
 			// A move's relay sends everything before it reads the answer:
 			// drain so its stream ends cleanly. Data from a file ends at
@@ -194,6 +201,46 @@ func volumeOwner(desired *agentv1.DesiredState, serviceID, volume string) string
 		}
 	}
 	return serviceID
+}
+
+// volumeUsers lists the services of the desired state whose containers
+// mount owner's volume: the owner itself and every service that mounts it
+// from the owner (compose members, services sharing a volume).
+func volumeUsers(desired *agentv1.DesiredState, owner, volume string) []string {
+	out := []string{owner}
+	for _, s := range desired.GetServices() {
+		if s.GetId() == owner {
+			continue
+		}
+		for _, v := range s.GetVolumes() {
+			if v.GetName() == volume && v.GetOwnerServiceId() == owner {
+				out = append(out, s.GetId())
+				break
+			}
+		}
+	}
+	return out
+}
+
+// othersRunning returns volumes.ErrRunning when a service of users other
+// than self (Import checks self) runs on this node.
+func othersRunning(ctx context.Context, running func(context.Context, string) (bool, error), users []string, self string) error {
+	if running == nil {
+		return nil
+	}
+	for _, id := range users {
+		if id == self {
+			continue
+		}
+		on, err := running(ctx, id)
+		if err != nil {
+			return err
+		}
+		if on {
+			return fmt.Errorf("%w: service %s mounts this volume", volumes.ErrRunning, id)
+		}
+	}
+	return nil
 }
 
 // runtimeStatus maps runtime errors to user-facing statuses; anything not

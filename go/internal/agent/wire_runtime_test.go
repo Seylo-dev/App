@@ -182,3 +182,38 @@ func TestWireRuntime(t *testing.T) {
 		t.Fatalf("stale sync = %v, %v", &syncd, err)
 	}
 }
+
+// An import empties the folder first, so it is refused while any other
+// service that mounts the volume runs: the owner, or one sharing it.
+func TestImportWaitsForEveryMounter(t *testing.T) {
+	desired := &agentv1.DesiredState{Services: []*agentv1.ServiceSpec{
+		{Id: "admin", Volumes: []*agentv1.VolumeMount{{Name: "builds"}}},
+		{Id: "builder", Volumes: []*agentv1.VolumeMount{{Name: "builds", OwnerServiceId: "admin"}}},
+		{Id: "other", Volumes: []*agentv1.VolumeMount{{Name: "builds"}}},
+	}}
+	if got := volumeUsers(desired, "admin", "builds"); !slices.Equal(got, []string{"admin", "builder"}) {
+		t.Fatalf("volumeUsers = %v, want admin and builder", got)
+	}
+	if got := volumeOwner(desired, "builder", "builds"); got != "admin" {
+		t.Fatalf("volumeOwner = %q, want admin", got)
+	}
+	runningSet := func(ids ...string) func(context.Context, string) (bool, error) {
+		return func(_ context.Context, id string) (bool, error) { return slices.Contains(ids, id), nil }
+	}
+	users := volumeUsers(desired, "admin", "builds")
+	// A clone that mounts admin's volume gets an import while admin runs: refused.
+	if err := othersRunning(context.Background(), runningSet("admin"), users, "builder"); err == nil || !strings.Contains(err.Error(), "admin") {
+		t.Fatalf("admin running: err = %v, want ErrRunning naming admin", err)
+	}
+	// The owner being filled while the service sharing it runs: refused too.
+	if err := othersRunning(context.Background(), runningSet("builder"), users, "admin"); err == nil {
+		t.Fatal("builder running: want ErrRunning")
+	}
+	// Only the target itself runs: Import's own check decides.
+	if err := othersRunning(context.Background(), runningSet("admin"), users, "admin"); err != nil {
+		t.Fatalf("only the target runs: err = %v", err)
+	}
+	if err := othersRunning(context.Background(), runningSet(), users, "builder"); err != nil {
+		t.Fatalf("nothing runs: err = %v", err)
+	}
+}
