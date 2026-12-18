@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { allOps, databases, projects } from "@seylo/ops";
+import { allOps, databases, projects, services } from "@seylo/ops";
 import { Elysia } from "elysia";
 import { modules } from "../src/modules/index.gen";
 import { defineModule } from "../src/modules/module";
@@ -28,8 +28,8 @@ test('a handler has a modelApproval check exactly when its contract\'s modelAppr
     "op projects.create's handler has a modelApproval check, but its contract's modelApproval is not \"conditional\"",
   );
   const conditional = allOps.filter((op) => op.modelApproval === "conditional").map((op) => op.id);
-  expect(conditional).toEqual([databases.setExposure.id]);
-  expect(collectHandlers(modules).get(databases.setExposure.id)?.modelApproval).toBeFunction();
+  expect(conditional).toEqual([databases.setExposure.id, services.setNetwork.id]);
+  for (const id of conditional) expect(collectHandlers(modules).get(id)?.modelApproval).toBeFunction();
 });
 
 test("module names match their folders", () => {

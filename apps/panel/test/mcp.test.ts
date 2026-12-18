@@ -486,14 +486,14 @@ test("Ask before destructive actions off: an MCP token's destructive call runs r
       capabilities: {},
       clientInfo: { name: "t", version: "1" },
     });
-  // The instructions name what waits, a database's clients without TLS too.
+  // The instructions name what waits, a database's clients without TLS and a service's network back too.
   expect((await initialize()).body.result.instructions).toContain(
-    "Destructive actions, backup download links and letting a database's clients in without TLS (databases_setExposure allowPlain, or an allowedCidrs emptied or widened while it is on) are queued for a person to approve",
+    "Destructive actions, backup download links, letting a database's clients in without TLS (databases_setExposure allowPlain, or an allowedCidrs emptied or widened while it is on) and giving a service without a network its network back (services_setNetwork project) are queued for a person to approve",
   );
   expect((await callOp(panel, mcp.update, { askBeforeDestructive: false }, { cookie: owner.cookie })).status).toBe(200);
   const init = await initialize();
   expect(init.body.result.instructions).toContain(
-    "Destructive actions, backup download links and letting a database's clients in without TLS run right away",
+    "Destructive actions, backup download links, letting a database's clients in without TLS and giving a service without a network its network back run right away",
   );
 
   // Off: it runs at once, with no approval, and the activity log has it.
