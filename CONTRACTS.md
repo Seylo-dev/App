@@ -6111,18 +6111,30 @@ the owner). Only app and cron services, of one project, each on exactly
 one node, the same one; only A's own volume (no chains: BAD_REQUEST
 `noVolume` names the real owner); never a protected service, a compose
 member or a preview (CONFLICT `kind`; members keep sharing inside their
-stack). A new shared mount needs `services.update` on A (the op's guard,
-FORBIDDEN `access`: B could read and change A's data); an unchanged one is
-not checked again. `services.volumeChoices` lists the project's other app
-and cron services' own volumes the caller can view, with `mounted` and
-`blockedBy` (`otherNode`, `placements`, `access`, `kind`, `nameTaken`).
+stack), nor an A that was never deployed (CONFLICT `notDeployed`: the
+node does not know A until then, so a cleanup of orphaned service data
+would take its folder, with what B wrote, once nothing mounts it). A new
+shared mount, and one turned from read only to read-write, needs
+`services.update` on A (the op's guard, FORBIDDEN `access`: B could read
+and change A's data); an unchanged one is not checked again. A new shared
+mount is refused while either service's data is being copied (a clone),
+imported or exported (`assertNoActiveCopy`: such a copy empties the folder
+it fills), and the agent refuses an `ImportVolume` while any other service
+that mounts the folder runs on the node (`othersRunning`, FAILED_PRECONDITION).
+Files changes through B's read-only mount (write, mkdir, rename, chmod,
+delete, archive, extract, upload) are refused, CONFLICT `readOnly`
+(`resolveRoot`); reading works. `services.volumeChoices` lists the project's
+other app and cron services' own volumes the caller can view, with `mounted`
+and `blockedBy` (`otherNode`, `placements`, `access`, `kind`, `nameTaken`
+for a name any mount of B uses, `notDeployed`).
 Refused with CONFLICT `sharedVolume` while B mounts it, each naming the
 other service and what to do first: A dropping the volume in setVolumes,
 turning one name from own to shared (or back) in one call, deleting A
 (`services.delete`, also its precheck, and `deleteServiceTree` for every
 caller: the row would cascade and B would start on an empty folder),
 moving A or B to another node (`movableFrom`, so `services.move` and
-`moveImpact.blocker`) or project (`moveProject` blocker), and a new backup
+`moveImpact.blocker`) or project (`moveProject` blocker, checked again right before its transaction since
+the git host lookup awaits), and a new backup
 schedule or one-off backup of the borrowed mount from B
 (`assertBacksUpOwnVolume`; back it up from A, once; the agent already
 stops every service mounting the folder for a `stopService` backup or a
@@ -6131,7 +6143,9 @@ services with volumes. Deleting B, or unmounting with setVolumes, leaves
 A's data. `services.get` shows `owner` on B's row and both services in
 `sharedWith`. A clone of B gets a volume of its own with the same name,
 path and read-only flag (`clonePreview.volumes[].sharedFrom` names A), and
-a data copy reads A's folder; the export of B leaves the mount out
+a data copy reads A's folder (`folderOwner`, not the node's last desired
+state); `stopSource` stops B only, so A keeps writing during the copy
+(stop A first for a consistent one). The export of B leaves the mount out
 (`leftOut`), since it is A's data. Users: a new volume folder is root's,
 mode 755, unless the first image mounted on it has that path (Docker then
 copies that folder's owner and mode into the empty volume), so a non-root
@@ -6154,7 +6168,14 @@ member specs that are not protected, with no ports and no aliases, and
 and remote LB upstreams once more after every contributor, and sends the
 service stopped (`spec.stopped`) to a node whose agent never advertised
 `service.network-none.v1` (an older one would put it on the project
-network). setNetwork `none` refuses kinds other than app and cron, compose
+network), and stopped without its check when it has a TCP or HTTP one (the
+agent refuses such a probe without a network even on a stopped spec, and
+would keep its last spec, which may have a network). Its builds get none of
+its variables (`deployments/source.ts`): a build runs with the build
+node's network, and an install script could send a key the service keeps
+off the network. A model's setNetwork call that turns the network back on
+waits for a person (`modelApproval: "conditional"`, APPROVAL_REQUIRED);
+turning it off runs as usual. setNetwork `none` refuses kinds other than app and cron, compose
 members (use `network_mode: none`), previews and protected services
 (CONFLICT `kind`), a service with domains, ports, IP:port or timed
 exposes, an enabled tunnel, previews on or a TCP/HTTP health check
@@ -6179,16 +6200,15 @@ network is unchanged. A clone keeps `none` and gets no automatic domain;
 exports write `network: "none"` (left out for `project`; an older panel
 only warns about it as an unknown setting and imports the service with a
 network), and an import refuses a file that says `none` with ports,
-domains, a tunnel or another kind (`badDocument`), or a node without the
-capability (`agentTooOld`).
+domains, a tunnel, a TCP or HTTP check or another kind (`badDocument`), or
+a node without the capability (`agentTooOld`).
 What it does not isolate: a volume it shares is a channel by design, so a
 unix socket or FIFO another service creates in that folder reaches it
 (serve none there; treat what it writes as untrusted input); its image is
 built and pulled with the node's network (only the running container is
-isolated); exec, Console and Shell run inside its namespace as before; and
-a spec the panel would send with a TCP or HTTP check goes stopped
-(`isolate`), since the agent would refuse it and keep its last spec, which
-may have a network.
+isolated; the build gets none of its variables, but the build steps
+themselves, from its repository, run with a network); and exec, Console
+and Shell run inside its namespace as before.
 
 ### Networking, env and data
 
