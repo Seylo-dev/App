@@ -4,7 +4,8 @@ import { t } from "../../../i18n/t";
 
 // The panel holds only kind "destructive" ops and the modelApproval ones
 // (a backup download link: data leaving the panel; and, "conditional",
-// a database exposure that lets clients in without TLS) from MCP tokens for
+// a database exposure that lets clients in without TLS, and a service kept
+// off the network getting its network back) from MCP tokens for
 // a person's approval (apps/panel/src/ops/pipeline.ts), and none while "Ask
 // before destructive actions" is off; every other change a read-and-change
 // token asks for runs right away. The words where an owner decides to hand
@@ -18,8 +19,9 @@ test("the MCP token and server copy say that only deleting waits for approval", 
   const handOut = allOps.filter((op) => op.mcp && op.modelApproval === true).map((op) => op.id);
   expect(handOut).toEqual(["backups.downloadUrl"]);
   const someInputs = allOps.filter((op) => op.mcp && op.modelApproval === "conditional").map((op) => op.id);
-  expect(someInputs).toEqual(["databases.setExposure"]);
-  const alsoWait = "so do a backup download and opening a database to connections without TLS";
+  expect(someInputs).toEqual(["databases.setExposure", "services.setNetwork"]);
+  const alsoWait =
+    "so do a backup download, opening a database to connections without TLS and giving a service without a network its network back";
 
   const writes = t("settingsKeys.create.mcpWrites");
   expect(writes).toContain("run right away");
