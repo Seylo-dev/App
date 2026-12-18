@@ -116,6 +116,7 @@ function volumeDescription(service: ServiceDetail, name: string): string {
   const volume = volumesOf(service).find((v) => v.name === name);
   if (!volume) return t("serviceStorage.files.description");
   const owner = ownerOf(volume);
+  if (owner && volume.readOnly) return t("serviceStorage.files.ownerReadOnlyDescription", { owner: owner.name });
   if (owner) return t("serviceStorage.files.ownerDescription", { owner: owner.name });
   const others = sharedWithOthers(volume);
   if (others.length > 0) return t("serviceStorage.files.sharedDescription", { names: others.map((s) => s.name).join(", ") });

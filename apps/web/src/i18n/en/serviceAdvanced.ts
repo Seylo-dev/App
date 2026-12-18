@@ -213,7 +213,7 @@ export default {
     projectHint: "Other services of the project reach it by its name, and it reaches them, the node and the internet.",
     none: "No network",
     noneHint:
-      "It reaches nothing: not other services, the node or the internet, and nothing reaches it. Logs, metrics, Console, Shell and Files keep working. Its health check can only be a command, the image's HEALTHCHECK, or the process running.",
+      "It reaches nothing: not other services, the node or the internet, and nothing reaches it. Logs, metrics, Console, Shell and Files keep working. Its health check can only be a command, the image's HEALTHCHECK, or the process running. Its builds get none of its variables, since a build runs with the node's network.",
     /** The running version keeps the network it started with until the next deploy (ServiceDetail.liveNetwork). */
     pending: {
       project: "The running version still has the project network until the next deploy.",
