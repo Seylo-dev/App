@@ -17,6 +17,7 @@ import { assertNoTransfer } from "../services/copies";
 import { presign } from "./presign";
 import {
   applyRetention,
+  assertBacksUpOwnVolume,
   assertNotMoving,
   assertSelectable,
   checkTarget,
@@ -324,7 +325,7 @@ export const listPolicies = implement(backupOps.listPolicies, (input, ctx) => {
 
 export const createPolicy = implement(backupOps.createPolicy, (input, ctx) => {
   getService(ctx.db, input.serviceId);
-  checkTarget(ctx.db, input.serviceId, input.target, input.volumeId);
+  assertBacksUpOwnVolume(ctx.db, input.serviceId, checkTarget(ctx.db, input.serviceId, input.target, input.volumeId));
   requireDestination(ctx, input.destinationId);
   const selection = checkSelection(ctx, input.serviceId, input.target, input.selection);
   const enabled = input.enabled ?? true;
@@ -403,6 +404,7 @@ export const runNow = implement(backupOps.runNow, async (input, ctx) => {
     if (!input.target || !input.destinationId) {
       throw new OpError("BAD_REQUEST", "Pass policyId, or target and destinationId for a one-off backup.", { field: "policyId" });
     }
+    assertBacksUpOwnVolume(ctx.db, input.serviceId, checkTarget(ctx.db, input.serviceId, input.target, input.volumeId));
     what = {
       serviceId: input.serviceId,
       target: input.target,

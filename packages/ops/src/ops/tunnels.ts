@@ -47,7 +47,7 @@ export const set = defineOp({
   kind: "mutation",
   summary: "Turn a Cloudflare tunnel on or off",
   description:
-    "Turns the service's Cloudflare tunnel on or off. quick mode starts a temporary trycloudflare.com URL (default 2 hours, at most 24). token mode uses this service's tunnel token, or the global one from settings, for a permanent hostname. Fields left out keep their value; token null removes the service's own token.",
+    "Turns the service's Cloudflare tunnel on or off. quick mode starts a temporary trycloudflare.com URL (default 2 hours, at most 24). token mode uses this service's tunnel token, or the global one from settings, for a permanent hostname. Fields left out keep their value; token null removes the service's own token. Turning it on is refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
   input: Type.Object({
     serviceId: Id,
     enabled: Type.Boolean(),

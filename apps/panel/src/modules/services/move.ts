@@ -33,8 +33,10 @@ import { type DeploymentRow, initialSteps, isFinal, publishDeploymentChange, set
 import { assertNoActiveCopy } from "./copies";
 import { assertNode, dataVolumes } from "./insert";
 import { startMoveRun } from "./move-runs";
+import { assertNodesIsolate } from "./network";
 import { actorOf, publishService } from "./ops";
 import { loadService, nodeNames, type ServiceRow } from "./rows";
+import { assertNoSharedVolume } from "./shared-volumes";
 import { pipeIntoVolume, readVolume } from "./volume-pipe";
 
 export const moveJobType = "services.move";
@@ -51,6 +53,8 @@ export function movableFrom(ctx: Pick<OpContext, "db">, svc: ServiceRow): { from
     throw new OpError("CONFLICT", "Only services on one node can be moved. Use replicas per node to spread a service instead.", {
       reason: "placements",
     });
+  // A shared volume's folder lives on one node: moving either side would leave the other with an empty one.
+  assertNoSharedVolume(ctx.db, svc.id, "node");
   return { from: only.nodeId, replicas: only.replicas };
 }
 
@@ -59,12 +63,15 @@ export function movableFrom(ctx: Pick<OpContext, "db">, svc: ServiceRow): { from
  * engine (assertEngineRunsOn) and, while it is exposed, an agent that
  * cannot keep its port TLS only (the port would close there, as
  * databaseRuntime keeps it) or, when it allows clients without TLS, one
- * that cannot take them (they would be refused there). CONFLICT, reason
- * agentTooOld. Other services pass.
+ * that cannot take them (they would be refused there); a service without a
+ * network, an agent that cannot run one so. CONFLICT, reason agentTooOld.
+ * Other services pass.
  */
 export function assertRunsOn(ctx: Pick<OpContext, "db" | "agents" | "secrets">, svc: ServiceRow, nodeId: string): void {
   const name = nodeNames(ctx.db, [nodeId]).get(nodeId);
   assertEngineRunsOn(ctx.db, ctx.agents, svc.id, nodeId, name);
+  // A service without a network needs an agent that can run it so (it would join the project network otherwise).
+  assertNodesIsolate(ctx.db, ctx.agents, svc, [nodeId], "toNodeId");
   if (!findDatabase(ctx.db, svc.id)) return;
   const info = loadDatabase(ctx, svc.id);
   // Only what works now is refused to break: a port already closed for its node's update, or plain clients its node cannot take yet, stay so.

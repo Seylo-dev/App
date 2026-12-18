@@ -9,7 +9,7 @@ import { defineOp } from "../define";
 import { permission } from "../permission";
 import { GitUrl, Id } from "../schemas";
 import { RepoPath } from "./builds";
-import { GitBranch, ServiceDetail, ServiceName, ServiceSummary } from "./services";
+import { GitBranch, NetworkMode, ServiceDetail, ServiceName, ServiceSummary } from "./services";
 
 const ComposeYaml = Type.String({ minLength: 1, maxLength: 512 * 1024, description: "The compose file (docker-compose.yml)." });
 
@@ -63,6 +63,8 @@ export const MemberPreview = Type.Object({
   /** Variable names only; values are never echoed. */
   envKeys: Type.Array(Type.String()),
   hasHealthCheck: Type.Boolean(),
+  /** none: the file sets network_mode: none, so the member runs without a network (services.setNetwork). Added in 0.2.30. */
+  network: NetworkMode,
 });
 
 export const ComposePreview = Type.Object({
@@ -101,7 +103,7 @@ export const create = defineOp({
   kind: "mutation",
   summary: "Create a compose stack",
   description:
-    "Creates a compose stack and one member service per compose service on one node (members share volumes, so they stay on the same node). Deploys every member when deployNow is true. Beyond services.create, members' environment: blocks need env.edit and deploying needs services.deploy in the project.",
+    "Creates a compose stack and one member service per compose service on one node (members share volumes, so they stay on the same node). A member with network_mode: none runs without a network (services.setNetwork none): it takes no ports or expose: entries (the file is refused), no domains and no other member reaches it; other network_mode values are ignored with a warning. Deploys every member when deployNow is true. Beyond services.create, members' environment: blocks need env.edit and deploying needs services.deploy in the project.",
   input: Type.Object({
     projectId: Id,
     name: ServiceName,

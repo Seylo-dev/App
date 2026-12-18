@@ -13,6 +13,7 @@ import { type DatabaseInfo, exposedAddress, findDatabase, loadDatabase } from ".
 import { timedAccess, timedDatabase, timedPorts } from "../databases/timed";
 import { normalizeCidr, normalizeCidrs } from "../domains/checks";
 import { getService, invalidateService, mainPort, nodeHost, openedByOf, serviceNodes } from "../domains/lookup";
+import { assertHasNetwork } from "../services/network";
 import { closeFirstRun, type ExposureRow, firewallHint, firstRunAccess, openFirstRun, saveAccessSettings } from "./logic";
 
 type TimedExpose = Static<typeof exposureOps.TimedExpose>;
@@ -83,6 +84,7 @@ export const get = implement(exposureOps.get, (input, ctx) => {
 
 export const setFirstRun = implement(exposureOps.setFirstRun, (input, ctx) => {
   getService(ctx.db, input.serviceId);
+  if (input.open === true) assertHasNetwork(ctx.db, input.serviceId, "IP:port access");
   ctx.db.transaction((tx) => {
     saveAccessSettings(tx, input.serviceId, { closeWhenDomainLive: input.closeWhenDomainLive, redirectToPrimary: input.redirectToPrimary });
     if (input.open === true && !openFirstRun(tx, input.serviceId)) {
@@ -117,6 +119,7 @@ function timedTarget(ctx: OpContext, serviceId: string, db: DatabaseInfo | null,
 
 export const openTimed = implement(exposureOps.openTimed, (input, ctx) => {
   getService(ctx.db, input.serviceId);
+  assertHasNetwork(ctx.db, input.serviceId, "a timed expose");
   const db = databaseOf(ctx, input.serviceId);
   const targetPort = timedTarget(ctx, input.serviceId, db, input.targetPort);
   const nodes = serviceNodes(ctx.db, input.serviceId);

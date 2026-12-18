@@ -257,6 +257,18 @@ export const InitProcess = Type.Union([Type.Literal("auto"), Type.Literal("on"),
     "Init process. auto (default): Docker's init (Tini) as PID 1, forwarding stop signals to the app and reaping zombies, unless the image runs its own init as PID 1 (its entrypoint, or command without one, is s6-overlay's /init, another init or systemd, tini, dumb-init, docker-init, catatonit or s6-*). on: always. off: never. Applies on the next deploy.",
 });
 
+/**
+ * A service's network (ContainerConfig.network on the node). project: the
+ * project's private network, where the service is reachable by its name.
+ * none: docker --network none, a loopback interface only: the service
+ * reaches nothing (other services, the node, the internet) and nothing
+ * reaches it. Added in 0.2.30.
+ */
+export const NetworkMode = Type.Union([Type.Literal("project"), Type.Literal("none")], {
+  description:
+    "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+});
+
 export const ContainerSettings = Type.Object({
   /** Overrides the image CMD when not empty. */
   command: Type.Array(Type.String({ maxLength: 2000 }), { maxItems: 100 }),
@@ -340,8 +352,15 @@ export const Volume = Type.Object({
   mountPath: Type.String(),
   kind: Type.Union([Type.Literal("volume"), Type.Literal("file")]),
   readOnly: Type.Boolean(),
-  /** Compose members that mount the same folder. */
+  /** Other services that mount the same folder: compose members, or services mounting a volume shared from another service. */
   sharedWith: Type.Array(Type.Object({ id: Id, name: ServiceName })),
+  /**
+   * The service whose folder holds the volume when it is not this one (a
+   * volume mounted from another service with services.setVolumes
+   * ownerServiceId, or a compose stack's shared volume); null for the
+   * service's own. Its data, backups and Files belong to the owner. Added in 0.2.30.
+   */
+  owner: Type.Union([Type.Object({ id: Id, name: ServiceName }), Type.Null()]),
 });
 
 /**
@@ -435,6 +454,14 @@ export const ServiceDetail = Type.Object({
    * for this service. added in 0.2.24
    */
   countryHeader: Type.Boolean(),
+  /** The service's network as set (services.setNetwork); applies on the next deploy. Added in 0.2.30. */
+  network: NetworkMode,
+  /**
+   * The network of the version that runs or rolls out (its deployment's
+   * settings); null before the first deploy. Differs from network until the
+   * next deploy. Added in 0.2.30.
+   */
+  liveNetwork: Type.Union([NetworkMode, Type.Null()]),
   /**
    * Load balancing over several nodes: the node whose edge takes the public
    * traffic (point domains at it) and spreads it over every placement; the
@@ -536,7 +563,7 @@ export const update = defineOp({
   kind: "mutation",
   summary: "Change a service's general settings",
   description:
-    "Renames a service or changes its container settings (command, entrypoint, working directory, user, stop signal and timeout, init process), ports or cron schedule. Omitted fields keep their value. container.init: auto (default) runs Docker's init (Tini) as PID 1 to forward stop signals and reap zombies, unless the image runs its own init (s6-overlay's /init, tini, dumb-init, s6); on always; off never. Changes to what runs apply on the next deploy; a rename updates the network alias on the next deploy too. A database's command sets its server options (container.command; empty runs the image's own): a Redis, Valkey or KeyDB command must name its password variable ($REDIS_PASSWORD, $VALKEY_PASSWORD, $KEYDB_PASSWORD), or it is refused. Changing the main port (the first TCP port) to one that was not among the ports moves what sent traffic to the old one, as services.usePort does: the domains whose target port it was (a domain on another port stays), the first-run IP:port port and open timed exposes on it, and the Cloudflare tunnel on it. They move at once when no live version listens on the old port (nothing deployed, or the port was never deployed); otherwise when the next deploy rolls out, with its new containers, and back to the live version's port if that deploy fails or is cancelled (the port stays as set).",
+    "Renames a service or changes its container settings (command, entrypoint, working directory, user, stop signal and timeout, init process), ports or cron schedule. Omitted fields keep their value. container.init: auto (default) runs Docker's init (Tini) as PID 1 to forward stop signals and reap zombies, unless the image runs its own init (s6-overlay's /init, tini, dumb-init, s6); on always; off never. Changes to what runs apply on the next deploy; a rename updates the network alias on the next deploy too. A database's command sets its server options (container.command; empty runs the image's own): a Redis, Valkey or KeyDB command must name its password variable ($REDIS_PASSWORD, $VALKEY_PASSWORD, $KEYDB_PASSWORD), or it is refused. A service without a network (services.setNetwork none) takes no ports (CONFLICT, reason noNetwork). Changing the main port (the first TCP port) to one that was not among the ports moves what sent traffic to the old one, as services.usePort does: the domains whose target port it was (a domain on another port stays), the first-run IP:port port and open timed exposes on it, and the Cloudflare tunnel on it. They move at once when no live version listens on the old port (nothing deployed, or the port was never deployed); otherwise when the next deploy rolls out, with its new containers, and back to the live version's port if that deploy fails or is cancelled (the port stays as set).",
   input: Type.Object({
     serviceId: Id,
     name: Type.Optional(ServiceName),
@@ -594,7 +621,7 @@ export const setHealthCheck = defineOp({
   kind: "mutation",
   summary: "Set a service's health check and deploy strategy",
   description:
-    "Sets the custom health check and how deploys roll out: rolling (zero downtime, health gated) or recreate, and how long a new version may take to become healthy. null = the default: the image's own HEALTHCHECK when it declares one (apps and compose members; deploys wait for Docker to call the container healthy, through its start period), else TCP on the first port. With the image's HEALTHCHECK the default health timeout (300) grows to its start period plus retries x (interval + timeout) plus a minute; any other timeout is used as set. Applies on the next deploy.",
+    "Sets the custom health check and how deploys roll out: rolling (zero downtime, health gated) or recreate, and how long a new version may take to become healthy. null = the default: the image's own HEALTHCHECK when it declares one (apps and compose members; deploys wait for Docker to call the container healthy, through its start period), else TCP on the first port. With the image's HEALTHCHECK the default health timeout (300) grows to its start period plus retries x (interval + timeout) plus a minute; any other timeout is used as set. A service without a network (services.setNetwork none) takes only a command check (CONFLICT, reason noNetwork, for TCP and HTTP). Applies on the next deploy.",
   input: Type.Object({
     serviceId: Id,
     healthCheck: Type.Union([HealthCheck, Type.Null()]),
@@ -651,7 +678,7 @@ export const setVolumes = defineOp({
   kind: "destructive",
   summary: "Set a service's volumes",
   description:
-    "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node.",
+    "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node. A volume with ownerServiceId is another service's volume mounted here too (a shared folder, for example a job folder two services exchange files through): name is that service's volume, mountPath is where this service sees it, and readOnly mounts it read only. The owner must be an app or cron service in the same project on the same node (both on one node only), and you need services.update on it; its data, backups and Files stay the owner's, and Shared with lists both sides. Removing a shared mount here never touches the data. Refused (CONFLICT, reason sharedVolume) to leave out a volume of this service that another service still mounts, and to turn a volume of the same name from own to shared or back in one call (remove it first). services.volumeChoices lists the volumes this service can mount. Both services run as their own image's user: when the two images run as different users, give both the same User (services.update container.user, for example 1000:1000) so files one writes are writable for the other.",
   input: Type.Object({
     serviceId: Id,
     volumes: Type.Array(
@@ -659,11 +686,84 @@ export const setVolumes = defineOp({
         name: VolumeName,
         mountPath: Type.String({ minLength: 1, maxLength: 500, pattern: "^/" }),
         readOnly: Type.Optional(Type.Boolean({ default: false })),
+        /** Mount this volume of another service (same project, same node) instead of one of this service's own. Added in 0.2.30. */
+        ownerServiceId: Type.Optional(Id),
       }),
       { maxItems: 20 },
     ),
   }),
   output: Type.Object({ volumes: Type.Array(Volume) }),
+  permission: permission.service("services.update", serviceScope),
+  mcp: true,
+  audit: true,
+});
+
+/** A volume of another service that services.setVolumes could mount (ownerServiceId), or why not. */
+export const VolumeChoice = Type.Object({
+  ownerServiceId: Id,
+  ownerName: ServiceName,
+  /** The owner's volume name: services.setVolumes name. */
+  name: Type.String(),
+  /** Where the owner mounts it: a suggestion for this service's mount path. */
+  mountPath: Type.String(),
+  /** Already mounted by this service. */
+  mounted: Type.Boolean(),
+  /**
+   * Why it cannot be mounted now; null when it can. otherNode: the two run on
+   * different nodes (move this service to the owner's node first);
+   * placements: either runs on more than one node; access: you lack
+   * services.update on the owner; kind: the owner is not an app or cron
+   * service (or is a compose member or pull request preview); nameTaken:
+   * this service has its own volume of that name.
+   */
+  blockedBy: Type.Union([
+    Type.Literal("otherNode"),
+    Type.Literal("placements"),
+    Type.Literal("access"),
+    Type.Literal("kind"),
+    Type.Literal("nameTaken"),
+    Type.Null(),
+  ]),
+});
+
+export const volumeChoices = defineOp({
+  id: "services.volumeChoices",
+  kind: "query",
+  summary: "List volumes a service can mount from other services",
+  description:
+    "Lists the volumes of the other app and cron services in the service's project that you can see, with whether services.setVolumes can mount each one here (ownerServiceId) and if not, why: the two run on different nodes, either runs on more than one node, you lack services.update on the owner, the owner's kind cannot share, or this service has its own volume of that name. Added in 0.2.30.",
+  input: Type.Object({ serviceId: Id }),
+  output: Type.Object({ choices: Type.Array(VolumeChoice) }),
+  permission: permission.service("services.view", serviceScope),
+  mcp: true,
+  audit: false,
+});
+
+/** Why services.setNetwork refuses "none": what the service has that needs a network. */
+export const NetworkBlock = Type.Union([
+  /** Databases, Boxes, compose stacks and the panel need their network; compose members take it from network_mode in their file. */
+  Type.Literal("kind"),
+  Type.Literal("domains"),
+  /** Container ports: nothing could connect to them. */
+  Type.Literal("ports"),
+  /** The first-run IP:port access or an open timed expose. */
+  Type.Literal("exposures"),
+  Type.Literal("tunnel"),
+  Type.Literal("previews"),
+  /** A TCP or HTTP health check, which dials the container's address. */
+  Type.Literal("healthCheck"),
+  /** A node's agent cannot run a container without a network yet (it would run it on the project network). */
+  Type.Literal("agentTooOld"),
+]);
+
+export const setNetwork = defineOp({
+  id: "services.setNetwork",
+  kind: "mutation",
+  summary: "Turn a service's network on or off",
+  description:
+    "Sets a service's network: project (default) or none (docker --network none). With none the service has only a loopback interface: it cannot reach other services of the project, the node or the internet, and nothing can reach it; its host name, INTERNAL_URL and INTERNAL_HOST mean nothing. Use it for workers that must not talk to anyone, such as a build worker that only exchanges files with another service through a shared volume. Turning it on is refused (CONFLICT, reason inUse, details.blockers the comma-separated NetworkBlock values; the message says what to remove) while the service has domains, ports, IP:port access (first-run or timed), a Cloudflare tunnel, pull request previews or a TCP or HTTP health check (use a command check, the image's HEALTHCHECK, or none: the process running), for databases, Boxes, compose stacks and the panel (reason kind; compose members follow network_mode: none in their file), and while a node of the service runs an agent too old for it (reason agentTooOld). Applies on the next deploy, like other container settings: until then the running version keeps its network (liveNetwork). Added in 0.2.30.",
+  input: Type.Object({ serviceId: Id, network: NetworkMode }),
+  output: Type.Object({ network: NetworkMode, liveNetwork: Type.Union([NetworkMode, Type.Null()]) }),
   permission: permission.service("services.update", serviceScope),
   mcp: true,
   audit: true,
@@ -700,7 +800,7 @@ export const move = defineOp({
   kind: "mutation",
   summary: "Move a service to another node",
   description:
-    "Moves a single-node service to another node: deploys it there, copies its volumes while the old copy is stopped, switches traffic, then removes the old copy. Its IP:port access (a database's exposed port, timed exposes, the first-run port) moves to the new node once it is live, on the same port unless another service has it there. Progress shows as a deployment with trigger move; on failure the service stays on the old node. services.moveImpact says beforehand what changes and which nodes can take it. Refused (CONFLICT, reason deployRunning, with the deploymentId and serviceId of that deploy) while a deploy of the service is queued or running, and (reason backupRunning or restoreRunning) while one of its backups or restores runs; with volumes, refused while either node is offline (UNAVAILABLE, reason offline) or its agent cannot copy volumes (NOT_IMPLEMENTED, reason agentTooOld); a database also needs a target whose agent runs its engine and, while exposed, keeps its port TLS only and takes clients without TLS when it allows them (CONFLICT, reason agentTooOld).",
+    "Moves a single-node service to another node: deploys it there, copies its volumes while the old copy is stopped, switches traffic, then removes the old copy. Its IP:port access (a database's exposed port, timed exposes, the first-run port) moves to the new node once it is live, on the same port unless another service has it there. Progress shows as a deployment with trigger move; on failure the service stays on the old node. services.moveImpact says beforehand what changes and which nodes can take it. Refused (CONFLICT, reason deployRunning, with the deploymentId and serviceId of that deploy) while a deploy of the service is queued or running, and (reason backupRunning or restoreRunning) while one of its backups or restores runs; (reason sharedVolume) while it shares a volume with another service, as owner or as the one that mounts it, since services that share a volume run on one node; with volumes, refused while either node is offline (UNAVAILABLE, reason offline) or its agent cannot copy volumes (NOT_IMPLEMENTED, reason agentTooOld); a database also needs a target whose agent runs its engine and, while exposed, keeps its port TLS only and takes clients without TLS when it allows them (CONFLICT, reason agentTooOld).",
   input: Type.Object({ serviceId: Id, toNodeId: Id }),
   output: Type.Object({ deploymentId: Id }),
   permission: permission.service("services.move", serviceScope),
@@ -712,8 +812,9 @@ export const move = defineOp({
 export const NodeMoveRefusal = Type.Object({
   /**
    * compose, protected, panel, placements (not on exactly one node),
-   * notDeployed, noImage, deployRunning, copying, exporting, importing,
-   * backupRunning, restoreRunning, disabled, offline, agentTooOld.
+   * sharedVolume (it shares a volume with another service: both run on
+   * one node), notDeployed, noImage, deployRunning, copying, exporting,
+   * importing, backupRunning, restoreRunning, disabled, offline, agentTooOld.
    */
   reason: Type.String(),
   message: Type.String(),
@@ -798,7 +899,7 @@ export const usePort = defineOp({
   kind: "mutation",
   summary: "Switch a service to the port its app listens on",
   description:
-    "For a deploy that failed because the app listens on another port than the service's (Deployment.portHint, \"The app listens on port 6000, not 80.\"): sets the service's first TCP port to port (replacing fromPort, the one the failed deploy checked), moves what sent traffic to fromPort there (its domains, its first-run IP:port access and open timed exposes, its Cloudflare tunnel), and starts a deploy, which returns. A built app's PORT follows the port as usual. When a live version serves, those move when the new deployment rolls out, so the live one keeps its routes and addresses meanwhile, and they and the port go back to fromPort if that deployment fails or is cancelled; when the live version listens on yet another port (one set by hand with services.update since), what points at that port moves with them and goes back there. Needs services.deploy too. Refused (CONFLICT) for compose members (their ports come from the stack's compose file) and services other than apps, with reason portChanged when the service's first port is no longer fromPort, and with reason deployRunning (deploymentId, serviceId) while a deploy of it is queued or running.",
+    "For a deploy that failed because the app listens on another port than the service's (Deployment.portHint, \"The app listens on port 6000, not 80.\"): sets the service's first TCP port to port (replacing fromPort, the one the failed deploy checked), moves what sent traffic to fromPort there (its domains, its first-run IP:port access and open timed exposes, its Cloudflare tunnel), and starts a deploy, which returns. A built app's PORT follows the port as usual. When a live version serves, those move when the new deployment rolls out, so the live one keeps its routes and addresses meanwhile, and they and the port go back to fromPort if that deployment fails or is cancelled; when the live version listens on yet another port (one set by hand with services.update since), what points at that port moves with them and goes back there. Needs services.deploy too. Refused (CONFLICT) for compose members (their ports come from the stack's compose file) and services other than apps, with reason portChanged when the service's first port is no longer fromPort, and with reason deployRunning (deploymentId, serviceId) while a deploy of it is queued or running. Refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
   input: Type.Object({
     serviceId: Id,
     port: Type.Integer({ minimum: 1, maximum: 65535 }),
@@ -859,7 +960,7 @@ export const remove = defineOp({
   kind: "destructive",
   summary: "Delete a service",
   description:
-    "Deletes a service with its containers, volumes, files, domains, deploy history and kept images on every node. Deleting a compose stack deletes its members. Protected services cannot be deleted. The caller repeats the service name to confirm.",
+    "Deletes a service with its containers, volumes, files, domains, deploy history and kept images on every node. Deleting a compose stack deletes its members. Protected services cannot be deleted. Refused (CONFLICT, reason sharedVolume) while another service mounts one of its volumes: remove that mount from the other service first (services.setVolumes), so no service loses a folder it uses without being told. Deleting a service that mounts another's volume leaves that volume and its data with its owner. The caller repeats the service name to confirm.",
   input: Type.Object({
     serviceId: Id,
     confirmName: Type.String({ description: "Must equal the service's name." }),
@@ -925,7 +1026,17 @@ export const clonePreview = defineOp({
      * so the clone starts without. none: there are none.
      */
     env: Type.Union([Type.Literal("copied"), Type.Literal("hidden"), Type.Literal("noWrite"), Type.Literal("none")]),
-    volumes: Type.Array(Type.Object({ name: Type.String(), mountPath: Type.String() })),
+    volumes: Type.Array(
+      Type.Object({
+        name: Type.String(),
+        mountPath: Type.String(),
+        /**
+         * The source mounts this volume from another service (its owner): the clone gets a volume of its own
+         * with that name instead, empty or with a copy of the owner's data. Added in 0.2.30.
+         */
+        sharedFrom: Type.Optional(Type.Union([ServiceName, Type.Null()])),
+      }),
+    ),
     data: Type.Object({
       available: Type.Boolean(),
       blockedBy: Type.Union([CloneDataBlock, Type.Null()]),
@@ -953,7 +1064,7 @@ export const clone = defineOp({
   kind: "mutation",
   summary: "Clone a service",
   description:
-    "Copies a service (app, cron, database, Box, or a compose member as a standalone app) into the same or another project and node: source, build settings, environment (only when you can read it and may edit env, and files for file mounts, in the target project; its references to the source itself name the clone), health check, resources, crash policy, notes, and the main domain's access rules onto a new automatic domain. Domains, deploy history, cron jobs, backups, alerts and exposed ports are not copied. Volumes start empty or get a copy of the source's data (the source stops during the copy when stopSource is set, always for databases). A repository source (GitHub, a git URL, GitLab, Gitea or Bitbucket) keeps its Deploy on push setting unless deployOnPush says otherwise; while it is on, pushes to the branch deploy the clone too (through a repository webhook of its own when the connected GitHub account or a provider connection reads the repository). The clone is created stopped and named <name>-copy unless named. Needs services.view on the source and services.create in the target project.",
+    "Copies a service (app, cron, database, Box, or a compose member as a standalone app) into the same or another project and node: source, build settings, environment (only when you can read it and may edit env, and files for file mounts, in the target project; its references to the source itself name the clone), health check, resources, crash policy, notes, and the main domain's access rules onto a new automatic domain. Domains, deploy history, cron jobs, backups, alerts and exposed ports are not copied. Volumes start empty or get a copy of the source's data (the source stops during the copy when stopSource is set, always for databases). A clone never shares a volume: one the source mounts from another service becomes the clone's own volume with the same name, path and read-only setting (a copy reads the owner's folder, and only the source stops for it, not the owner), and the source's own volumes that others mount are copied like any other. A source without a network (services.setNetwork none) makes a clone without one, which gets no automatic domain. A repository source (GitHub, a git URL, GitLab, Gitea or Bitbucket) keeps its Deploy on push setting unless deployOnPush says otherwise; while it is on, pushes to the branch deploy the clone too (through a repository webhook of its own when the connected GitHub account or a provider connection reads the repository). The clone is created stopped and named <name>-copy unless named. Needs services.view on the source and services.create in the target project.",
   input: Type.Object({
     serviceId: Id,
     projectId: Id,
@@ -1004,6 +1115,8 @@ export const MoveBlock = Type.Union([
   Type.Literal("access"),
   /** A service of the new project already references its name for more than an address. */
   Type.Literal("references"),
+  /** It shares a volume with another service (as owner or as the one that mounts it): shared volumes stay in one project. Added in 0.2.30. */
+  Type.Literal("sharedVolume"),
 ]);
 
 /** What moving a service to another project changes. */

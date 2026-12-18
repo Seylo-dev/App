@@ -21,7 +21,16 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { durationFromMs } from "@bufbuild/protobuf/wkt";
 import { databases as dbOps } from "@seylo/ops";
-import { CronConcurrency, DeployMode, InitMode, PortProtocol, ServiceKind, type ServiceSpec, ServiceSpecSchema } from "@seylo/proto";
+import {
+  CronConcurrency,
+  DeployMode,
+  InitMode,
+  NetworkMode,
+  PortProtocol,
+  ServiceKind,
+  type ServiceSpec,
+  ServiceSpecSchema,
+} from "@seylo/proto";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { PanelDb } from "../../db/client";
 import { deployments, servicePlacements, services, volumes } from "../../db/schema";
@@ -148,6 +157,7 @@ export function serviceSpecFor(db: PanelDb, secrets: SecretBox, serviceId: strin
       stopSignal: run.container.stopSignal,
       stopGracePeriod: seconds(run.container.stopGraceSeconds),
       init: initModeOf(run, svc.kind, svc.protected),
+      network: networkModeOf(run, svc.kind, svc.protected),
     },
     volumes: mounts
       .filter((v) => v.kind === "volume")
@@ -159,7 +169,11 @@ export function serviceSpecFor(db: PanelDb, secrets: SecretBox, serviceId: strin
         content: new TextEncoder().encode(v.contentSealed ? (secrets.open(v.contentSealed, "volume.file") ?? "") : ""),
         mode: 0o644,
       })),
-    ports: run.ports.map((p) => ({ containerPort: p.containerPort, protocol: p.protocol === "udp" ? PortProtocol.UDP : PortProtocol.TCP })),
+    // Nothing could connect to a container without a network (services.setNetwork refuses ports then).
+    ports: (networkModeOf(run, svc.kind, svc.protected) === NetworkMode.NONE ? [] : run.ports).map((p) => ({
+      containerPort: p.containerPort,
+      protocol: p.protocol === "udp" ? PortProtocol.UDP : PortProtocol.TCP,
+    })),
     healthCheck: run.healthCheck ? healthCheckOf(run.healthCheck) : imageHealthCheckOf(run, kind, svc.protected),
     crashPolicy: {
       restart: spec.crashPolicy.restart,
@@ -188,8 +202,8 @@ export function serviceSpecFor(db: PanelDb, secrets: SecretBox, serviceId: strin
   };
 
   if (run.member) {
-    // Members reach each other by their compose names, as in the compose file.
-    init.networkAliases = [run.member.composeService];
+    // Members reach each other by their compose names, as in the compose file (one without a network has none).
+    init.networkAliases = init.container?.network === NetworkMode.NONE ? [] : [run.member.composeService];
     init.kindSpec = {
       case: "composeMember",
       value: { stackId: svc.parentId ?? "", composeService: run.member.composeService, dependsOn: run.member.dependsOn },
@@ -268,6 +282,16 @@ const initModes = { auto: InitMode.AUTO, on: InitMode.ON, off: InitMode.OFF } as
 function initModeOf(run: RunSettings, kind: string, isProtected: boolean): InitMode {
   if (isProtected || runtimeKinds.has(kind) || !run.container.init) return InitMode.UNSPECIFIED;
   return initModes[run.container.init];
+}
+
+/**
+ * ContainerConfig.network: NONE for an app, compose member or cron service
+ * whose deployment runs without a network; unspecified (the project network,
+ * as before) for everything else, so other specs hash as they did.
+ */
+function networkModeOf(run: RunSettings, kind: string, isProtected: boolean): NetworkMode {
+  if (isProtected || runtimeKinds.has(kind) || run.network !== "none") return NetworkMode.UNSPECIFIED;
+  return NetworkMode.NONE;
 }
 
 /** Service ids placed on a node whose spec the compiler should ask for. */

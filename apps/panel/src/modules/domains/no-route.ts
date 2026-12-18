@@ -37,6 +37,7 @@ import type { PanelDb } from "../../db/client";
 import { deployments, domains, services } from "../../db/schema";
 import type { Deps } from "../../deps";
 import { specMissing } from "../services/desired";
+import { assertRowHasNetwork } from "../services/network";
 import { acmeHeld } from "./acme-hold";
 import { type ServiceRow, serviceNodes } from "./lookup";
 import { enqueueOriginCheck, originApplies } from "./origin";
@@ -127,6 +128,8 @@ export function noRouteMessage(service: Pick<ServiceRow, "name">, reason: NoRout
 export function assertTakesDomains(service: ServiceRow): void {
   const reason = service.kind === "compose" ? "stackParent" : service.kind === "cron" ? "cronService" : null;
   if (reason) throw new OpError("BAD_REQUEST", noRouteMessage(service, reason), { reason });
+  // A service without a network has no route anyone could reach (services.setNetwork).
+  assertRowHasNetwork(service, "a domain");
 }
 
 /**

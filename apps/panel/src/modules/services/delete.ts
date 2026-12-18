@@ -18,6 +18,7 @@ import { metricsFor } from "../metrics/ingest";
 import { assertNoTransfer, copyRunning } from "./copies";
 import { publishService } from "./ops";
 import { loadService, type ServiceRow } from "./rows";
+import { assertNotLent } from "./shared-volumes";
 import { cancelPipesInto } from "./volume-pipe";
 
 /** The service, its compose members and its preview services. */
@@ -51,6 +52,8 @@ function closure(deps: Pick<Deps, "db">, root: ServiceRow): ServiceRow[] {
 export async function deleteServiceTree(deps: Deps, root: ServiceRow): Promise<void> {
   const rows = closure(deps, root);
   const ids = rows.map((r) => r.id);
+  // A volume another service mounts would go with its owner (the row cascades), and that service would start with an empty folder.
+  assertNotLent(deps.db, ids, "delete");
   const nodeIds = new Set(
     deps.db
       .select({ nodeId: servicePlacements.nodeId })
@@ -133,15 +136,30 @@ export async function deleteServiceTree(deps: Deps, root: ServiceRow): Promise<v
   await Promise.all(uploads.map((u) => rm(join(deps.config.dataDir, "uploads", `${u.id}.tar.gz`), { force: true }).catch(() => undefined)));
 }
 
-export const remove = implement(serviceOps.remove, async (input, ctx) => {
-  const row = loadService(ctx.db, input.serviceId);
-  if (row.protected) throw new OpError("CONFLICT", `${row.name} is protected and cannot be deleted.`);
-  if (input.confirmName !== row.name)
-    throw new OpError("BAD_REQUEST", "Type the service name exactly to confirm.", { field: "confirmName" });
-  if (row.parentId)
-    throw new OpError("CONFLICT", `${row.name} belongs to a compose stack. Remove it from the stack's compose file instead.`);
-  // The download would read a folder being deleted. A half import may go.
-  assertNoTransfer(ctx.db, row.id, { importing: false });
-  await deleteServiceTree(ctx, row);
-  return {};
-});
+export const remove = implement(
+  serviceOps.remove,
+  async (input, ctx) => {
+    const row = loadService(ctx.db, input.serviceId);
+    if (row.protected) throw new OpError("CONFLICT", `${row.name} is protected and cannot be deleted.`);
+    if (input.confirmName !== row.name)
+      throw new OpError("BAD_REQUEST", "Type the service name exactly to confirm.", { field: "confirmName" });
+    if (row.parentId)
+      throw new OpError("CONFLICT", `${row.name} belongs to a compose stack. Remove it from the stack's compose file instead.`);
+    // The download would read a folder being deleted. A half import may go.
+    assertNoTransfer(ctx.db, row.id, { importing: false });
+    await deleteServiceTree(ctx, row);
+    return {};
+  },
+  {
+    // Refused before a model's delete waits for approval: it could never go through while another service mounts a volume.
+    precheck: (input, check) => {
+      const row = check.db.select().from(services).where(eq(services.id, input.serviceId)).get();
+      if (row)
+        assertNotLent(
+          check.db,
+          closure(check, row).map((r) => r.id),
+          "delete",
+        );
+    },
+  },
+);

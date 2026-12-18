@@ -65,7 +65,7 @@ export const updateSettings = defineOp({
   kind: "mutation",
   summary: "Turn PR previews on or off",
   description:
-    "Turns PR previews on or off and sets their domain pattern and limit. Previews use the same environment as the service, so they reach the same database: turning them on requires acknowledgeSharedEnv true. Turning them off removes open previews.",
+    "Turns PR previews on or off and sets their domain pattern and limit. Previews use the same environment as the service, so they reach the same database: turning them on requires acknowledgeSharedEnv true. Turning them off removes open previews. Turning them on is refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
   input: Type.Object({
     serviceId: Id,
     enabled: Type.Optional(Type.Boolean()),

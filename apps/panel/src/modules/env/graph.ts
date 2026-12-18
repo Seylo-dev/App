@@ -26,6 +26,7 @@ import type { Deps } from "../../deps";
 import { exposedConnection, exposureState, findDatabase, internalConnection, loadDatabase } from "../databases/info";
 import { databaseKinds, mainPort, type ServiceRow, serviceNodes } from "../domains/lookup";
 import { domainUrl, primaryDomain, serviceDomains } from "../domains/rows";
+import { readSpec } from "../services/spec";
 import { readProjectEnv, readServiceEnv } from "./store";
 
 export interface GraphService {
@@ -93,9 +94,11 @@ function builtinsFor(deps: Pick<Deps, "db" | "secrets">, row: ServiceRow): { bui
     values.set("URL", primary ? domainUrl(primary) : "");
     values.set("DOMAIN", primary?.host ?? "");
     values.set("DOMAINS", domainHosts(deps.db, row.id).join(","));
-    values.set("INTERNAL_URL", port ? `http://${row.name}:${port}` : "");
-    values.set("INTERNAL_HOST", row.name);
-    values.set("INTERNAL_PORT", port ? String(port) : "");
+    // A service without a network has no address on the project network.
+    const reachable = readSpec(row.spec).network !== "none";
+    values.set("INTERNAL_URL", port && reachable ? `http://${row.name}:${port}` : "");
+    values.set("INTERNAL_HOST", reachable ? row.name : "");
+    values.set("INTERNAL_PORT", port && reachable ? String(port) : "");
     exposed = !!deps.db
       .select({ id: domains.id })
       .from(domains)

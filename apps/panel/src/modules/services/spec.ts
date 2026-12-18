@@ -22,6 +22,7 @@ export type DeployStrategy = Static<typeof services.DeployStrategy>;
 export type CronSettings = Static<typeof services.CronSettings>;
 export type PreviewSettings = Static<typeof previews.PreviewSettings>;
 export type ComposeSource = Static<typeof compose.ComposeSource>;
+export type NetworkMode = Static<typeof services.NetworkMode>;
 
 /**
  * Stored rows keep the old git URL rule: ops refuse a token in a git URL
@@ -80,6 +81,12 @@ export const ServiceSpecJson = Type.Object({
   stickySessions: Type.Boolean(),
   /** The app gets X-Seylo-Country while the panel's setting is on (countryHeader module). added in 0.2.24 */
   countryHeader: Type.Boolean(),
+  /**
+   * The container's network (services.setNetwork; compose members from
+   * network_mode: none): "none" runs it with docker --network none. A deploy
+   * snapshots it (RunSettings.network). added in 0.2.30
+   */
+  network: services.NetworkMode,
   /** Load balancing: the node that takes the public traffic; null = the first placement. */
   entryNodeId: Type.Union([Type.String(), Type.Null()]),
   previews: previews.PreviewSettings,
@@ -151,6 +158,11 @@ export interface RunSettings {
    * describes keeps the TCP default it was deployed with.
    */
   imageHealthCheck: boolean;
+  /**
+   * The container's network. A snapshot from before 0.2.30 has none and
+   * reads as "project", how it ran.
+   */
+  network: NetworkMode;
 }
 
 /** DeployStrategy.healthTimeoutSeconds when the service never set one: the agent may wait longer for an image HEALTHCHECK. */
@@ -200,6 +212,7 @@ export function defaultSpec(): ServiceSpecJson {
     cron: null,
     stickySessions: false,
     countryHeader: true,
+    network: "project",
     entryNodeId: null,
     previews: { enabled: false, domainPattern: "", maxPreviews: 5 },
     member: null,
@@ -259,6 +272,7 @@ export function runSettingsOf(spec: ServiceSpecJson): RunSettings {
     cron: spec.cron,
     member: spec.member,
     imageHealthCheck: true,
+    network: spec.network,
   };
 }
 
@@ -271,7 +285,7 @@ export function readRunSettings(raw: unknown, fallback: ServiceSpecJson): RunSet
   const current = runSettingsOf(fallback);
   if (!raw || typeof raw !== "object") {
     const { init: _, ...container } = current.container;
-    return { ...current, container, imageHealthCheck: false };
+    return { ...current, container, imageHealthCheck: false, network: "project" };
   }
   const row = raw as Partial<RunSettings>;
   return {
@@ -283,6 +297,7 @@ export function readRunSettings(raw: unknown, fallback: ServiceSpecJson): RunSet
     cron: row.cron === undefined ? current.cron : row.cron,
     member: row.member === undefined ? current.member : row.member,
     imageHealthCheck: row.imageHealthCheck === true,
+    network: row.network === "none" ? "none" : "project",
   };
 }
 

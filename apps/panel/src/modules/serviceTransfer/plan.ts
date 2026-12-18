@@ -53,6 +53,7 @@ import { checkEnvReferences } from "../env/ops";
 import { readProjectEnv } from "../env/store";
 import { factsOf } from "../nodes/view";
 import { plantedMessage, plantedReferences, projectEnvOf, type ReferenceEffect, renameSelf } from "../services/impact";
+import { isolatableKinds, nodesWithoutIsolation } from "../services/network";
 import { checkWatchPaths, cronSettings } from "../services/ops";
 import type { Materialize } from "../services/portable";
 import { gitLabel, nameKey } from "../services/rows";
@@ -368,6 +369,7 @@ export function planImport(ctx: OpContext, row: ImportRow, opened: Opened, choic
     cron: null,
     stickySessions: doc.spec.stickySessions,
     countryHeader: doc.spec.countryHeader ?? true,
+    network: doc.spec.network === "none" ? "none" : "project",
     watchPaths: [],
     previews: { enabled: false, domainPattern: "", maxPreviews: doc.spec.previews.maxPreviews },
     portEnv: true,
@@ -876,6 +878,28 @@ export function planImport(ctx: OpContext, row: ImportRow, opened: Opened, choic
   if (doc.maintenance && !can("services.edit")) noPermission("The maintenance page", "services.edit");
   const deployTrigger = doc.deployTrigger && can("services.update");
   if (doc.deployTrigger && !can("services.update")) noPermission("The deploy trigger URL", "services.update");
+
+  // A service without a network (0.2.30): nothing reaches it, and its node must be able to run it so. An export of
+  // one has no ports, domains or tunnel; a file that says otherwise is refused rather than imported half isolated.
+  if (spec.network === "none") {
+    const reachable = [
+      !isolatableKinds.has(doc.kind) ? `is a ${doc.kind} service` : null,
+      spec.ports.length > 0 ? "has ports" : null,
+      domainInserts.length > 0 || doc.domains.length > 0 ? "has domains" : null,
+      doc.tunnel ? "has a Cloudflare tunnel" : null,
+    ].filter((x): x is string => x !== null);
+    if (reachable.length > 0)
+      blockers.push({
+        reason: "badDocument",
+        message: `The file says ${doc.name} runs without a network, but it ${reachable.join(" and ")}. Export it again from its panel.`,
+      });
+    if (node && nodesWithoutIsolation(ctx.db, ctx.agents, [node.id]).length > 0)
+      blockers.push({
+        reason: "agentTooOld",
+        message: `${doc.name} runs without a network, and the agent on ${node.name} cannot run a service so yet. Update the node first, or pick another node.`,
+        field: "nodeId",
+      });
+  }
 
   // The uploaded archive goes up after the service exists.
   const uploadEntry = doc.upload ? manifest.entries.find((e) => e.path === doc.upload?.entry) : undefined;

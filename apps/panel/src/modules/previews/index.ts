@@ -7,6 +7,7 @@ import { deployments, previews } from "../../db/schema";
 import { implement } from "../../ops/implement";
 import { waitingBuilds } from "../builds/slots";
 import { defineModule } from "../module";
+import { assertRowHasNetwork } from "../services/network";
 import { publishService, updateSpec } from "../services/ops";
 import { loadService, toSummaries } from "../services/rows";
 import { readSpec } from "../services/spec";
@@ -23,6 +24,8 @@ const updateSettings = implement(previewOps.updateSettings, async (input, ctx) =
   const current = readSpec(svc.spec).previews;
   const enabling = input.enabled === true && !current.enabled;
   if (enabling) {
+    // Previews get a domain each: a service without a network has none.
+    assertRowHasNetwork(svc, "pull request previews");
     const reason = previewsUnavailable(svc);
     if (reason) throw new OpError("CONFLICT", reason);
     if (input.acknowledgeSharedEnv !== true) {

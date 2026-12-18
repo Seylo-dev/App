@@ -19,8 +19,10 @@ import { panelServiceId } from "../nodes/panel-service";
 import { assertNoActiveCopy, assertNoMoveCopy, assertNoTransfer } from "./copies";
 import { assertCreateRights } from "./create-rights";
 import { assertNameFree, assertNode, insertService, writeSpec } from "./insert";
+import { assertHasNetwork, assertNodesIsolate, checkIsolation, liveNetworkOf, networkOf } from "./network";
 import { followMainPort, mainPortChange } from "./port-move";
 import { entryNodeOf, loadService, nameKey, projectServiceRows, type ServiceRow, toDetail, toSummaries, volumesOf } from "./rows";
+import { checkShareAccess, checkSharedMounts, checkVolumeChange, volumeChoices as listVolumeChoices } from "./shared-volumes";
 import { assertSourceAllowed } from "./source-guard";
 import { defaultBuild, readSpec, restartDelaySeconds, type ServiceSpecJson } from "./spec";
 
@@ -186,6 +188,7 @@ const update = implement(serviceOps.update, (input, ctx) => {
       .run();
   }
   if (input.ports !== undefined || input.container !== undefined) forbidMemberEdit(row, "ports and command");
+  if (input.ports !== undefined && input.ports.length > 0) assertHasNetwork(ctx.db, row.id, "a port");
   // A database's command (its Advanced tab) keeps a Redis-like engine's password.
   const command = input.container?.command;
   const database = command !== undefined ? findDatabase(ctx.db, row.id) : undefined;
@@ -265,6 +268,9 @@ const setNotes = implement(serviceOps.setNotes, (input, ctx) => {
 });
 
 const setHealthCheck = implement(serviceOps.setHealthCheck, (input, ctx) => {
+  const probe = input.healthCheck?.probe.type;
+  if (probe === "tcp" || probe === "http")
+    assertHasNetwork(ctx.db, input.serviceId, `a ${probe.toUpperCase()} health check (use a command check)`);
   const next = updateSpec(ctx, input.serviceId, (spec) => ({
     ...spec,
     healthCheck: input.healthCheck,
@@ -297,48 +303,106 @@ const setResources = implement(serviceOps.setResources, (input, ctx) => {
   return readSpec(next.spec).resources;
 });
 
-const setVolumes = implement(serviceOps.setVolumes, (input, ctx) => {
-  const row = loadService(ctx.db, input.serviceId);
-  forbidMemberEdit(row, "volumes");
-  if (row.kind === "compose") throw new OpError("CONFLICT", "A stack's volumes come from its compose file.");
-  // A move copies the volumes it read when the copy began, into a placement it already holds.
-  assertNoMoveCopy(ctx.db, row.id);
-  // An export reads them by name, an import fills them by name.
-  assertNoTransfer(ctx.db, row.id);
-  const names = input.volumes.map((v) => v.name);
-  if (new Set(names).size !== names.length) throw new OpError("BAD_REQUEST", "Volume names must be unique.", { field: "volumes" });
-  const paths = input.volumes.map((v) => v.mountPath);
-  if (new Set(paths).size !== paths.length)
-    throw new OpError("BAD_REQUEST", "Two volumes cannot mount at the same path.", { field: "volumes" });
-  if (input.volumes.length > 0) {
-    const nodes = ctx.db.select().from(servicePlacements).where(eq(servicePlacements.serviceId, row.id)).all();
-    if (nodes.length > 1)
-      throw new OpError("CONFLICT", "Services with volumes run on one node. Remove the other placements first.", { field: "volumes" });
-  }
-  ctx.db.transaction((tx) => {
-    const existing = tx
-      .select()
-      .from(volumes)
-      .where(and(eq(volumes.serviceId, row.id), eq(volumes.kind, "volume")))
-      .all();
-    const gone = existing.filter((v) => !names.includes(v.name)).map((v) => v.id);
-    if (gone.length > 0) tx.delete(volumes).where(inArray(volumes.id, gone)).run();
-    for (const v of input.volumes) {
-      const found = existing.find((e) => e.name === v.name);
-      if (found)
-        tx.update(volumes)
-          .set({ mountPath: v.mountPath, readOnly: v.readOnly ?? false })
-          .where(eq(volumes.id, found.id))
-          .run();
-      else
-        tx.insert(volumes)
-          .values({ serviceId: row.id, name: v.name, mountPath: v.mountPath, readOnly: v.readOnly ?? false })
-          .run();
+const setVolumes = implement(
+  serviceOps.setVolumes,
+  (input, ctx) => {
+    const row = loadService(ctx.db, input.serviceId);
+    forbidMemberEdit(row, "volumes");
+    if (row.kind === "compose") throw new OpError("CONFLICT", "A stack's volumes come from its compose file.");
+    // A move copies the volumes it read when the copy began, into a placement it already holds.
+    assertNoMoveCopy(ctx.db, row.id);
+    // An export reads them by name, an import fills them by name.
+    assertNoTransfer(ctx.db, row.id);
+    const names = input.volumes.map((v) => v.name);
+    if (new Set(names).size !== names.length) throw new OpError("BAD_REQUEST", "Volume names must be unique.", { field: "volumes" });
+    const paths = input.volumes.map((v) => v.mountPath);
+    if (new Set(paths).size !== paths.length)
+      throw new OpError("BAD_REQUEST", "Two volumes cannot mount at the same path.", { field: "volumes" });
+    if (input.volumes.length > 0) {
+      const nodes = ctx.db.select().from(servicePlacements).where(eq(servicePlacements.serviceId, row.id)).all();
+      if (nodes.length > 1)
+        throw new OpError("CONFLICT", "Services with volumes run on one node. Remove the other placements first.", { field: "volumes" });
     }
-  });
-  publishService(ctx, row);
-  return { volumes: volumesOf(ctx.db, row.id) };
+    // New shared mounts: an own volume of an app or cron service of the same project on the same node.
+    checkShareAccess(ctx.db, row.id, input.volumes, ctx.access);
+    checkSharedMounts(ctx.db, row, input.volumes);
+    // Never drop a volume another service mounts, nor swap own data for a shared folder of the same name, in passing.
+    checkVolumeChange(ctx.db, row.id, input.volumes);
+    for (const owner of new Set(input.volumes.flatMap((v) => (v.ownerServiceId ? [v.ownerServiceId] : [])))) {
+      assertNoMoveCopy(ctx.db, owner);
+      assertNoTransfer(ctx.db, owner);
+    }
+    ctx.db.transaction((tx) => {
+      const existing = tx
+        .select()
+        .from(volumes)
+        .where(and(eq(volumes.serviceId, row.id), eq(volumes.kind, "volume")))
+        .all();
+      const gone = existing.filter((v) => !names.includes(v.name)).map((v) => v.id);
+      if (gone.length > 0) tx.delete(volumes).where(inArray(volumes.id, gone)).run();
+      for (const v of input.volumes) {
+        const found = existing.find((e) => e.name === v.name);
+        if (found)
+          tx.update(volumes)
+            .set({ mountPath: v.mountPath, readOnly: v.readOnly ?? false })
+            .where(eq(volumes.id, found.id))
+            .run();
+        else
+          tx.insert(volumes)
+            .values({
+              serviceId: row.id,
+              name: v.name,
+              mountPath: v.mountPath,
+              readOnly: v.readOnly ?? false,
+              ownerServiceId: v.ownerServiceId ?? null,
+            })
+            .run();
+      }
+    });
+    publishService(ctx, row);
+    // The owner's Storage tab lists who shares its volumes.
+    const owners = new Set(input.volumes.flatMap((v) => (v.ownerServiceId ? [v.ownerServiceId] : [])));
+    for (const owner of ctx.db.select().from(volumes).where(eq(volumes.serviceId, row.id)).all()) {
+      if (owner.ownerServiceId) owners.add(owner.ownerServiceId);
+    }
+    for (const id of owners) {
+      const owner = ctx.db.select().from(services).where(eq(services.id, id)).get();
+      if (owner) publishService(ctx, owner);
+    }
+    return { volumes: volumesOf(ctx.db, row.id) };
+  },
+  {
+    // Mounting another service's volume reads and changes its data: the requester needs services.update on it.
+    guard: (input, check) => checkShareAccess(check.db, input.serviceId, input.volumes, check.access),
+    precheck: (input, check) => {
+      const row = check.db.select().from(services).where(eq(services.id, input.serviceId)).get();
+      if (!row) return;
+      checkSharedMounts(check.db, row, input.volumes);
+      checkVolumeChange(check.db, row.id, input.volumes);
+    },
+  },
+);
+
+const volumeChoices = implement(serviceOps.volumeChoices, (input, ctx) => {
+  const row = loadService(ctx.db, input.serviceId);
+  return { choices: listVolumeChoices(ctx.db, ctx.access, row) };
 });
+
+const setNetwork = implement(
+  serviceOps.setNetwork,
+  (input, ctx) => {
+    const row = loadService(ctx.db, input.serviceId);
+    if (input.network === "none" && networkOf(row) !== "none") checkIsolation(ctx.db, ctx.agents, row);
+    const next = input.network === networkOf(row) ? row : updateSpec(ctx, row.id, (spec) => ({ ...spec, network: input.network }));
+    return { network: networkOf(next), liveNetwork: liveNetworkOf(ctx.db, next) };
+  },
+  {
+    precheck: (input, check) => {
+      const row = check.db.select().from(services).where(eq(services.id, input.serviceId)).get();
+      if (row && input.network === "none" && networkOf(row) !== "none") checkIsolation(check.db, check.agents, row);
+    },
+  },
+);
 
 const setPlacements = implement(serviceOps.setPlacements, (input, ctx) => {
   const row = loadService(ctx.db, input.serviceId);
@@ -358,6 +422,14 @@ const setPlacements = implement(serviceOps.setPlacements, (input, ctx) => {
     throw new OpError("CONFLICT", "Services with volumes run on one node. Use Move to change the node.", { field: "placements" });
   }
   const currentIds = new Set(current.map((p) => p.nodeId));
+  // A service without a network only goes where the agent can run it so (an older one would use the project network).
+  assertNodesIsolate(
+    ctx.db,
+    ctx.agents,
+    row,
+    nodeIds.filter((id) => !currentIds.has(id)),
+    "placements",
+  );
   // Other nodes while a deploy runs: it would roll out on the old ones (replica counts alone are fine).
   if (nodeIds.length !== currentIds.size || nodeIds.some((id) => !currentIds.has(id))) assertNoDeployForPlacement(ctx, row.id);
   if (hasVolumes && current.length > 0 && !nodeIds.every((id) => currentIds.has(id))) {
@@ -488,6 +560,8 @@ export const serviceOpsHandlers = [
   setCountryHeader,
   setResources,
   setVolumes,
+  volumeChoices,
+  setNetwork,
   setPlacements,
   start,
   stop,

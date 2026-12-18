@@ -27,6 +27,7 @@ import {
   CronJobSchema,
   type DesiredState,
   DesiredStateSchema,
+  NetworkMode,
   type NodeSettings,
   NodeSettingsSchema,
   type ServiceSpec,
@@ -35,9 +36,11 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { PanelDb } from "../db/client";
 import { cronJobs, nodes, services, users } from "../db/schema";
 import { normalizeCronSchedule } from "../jobs/cron-expr";
+import { nodeHasCapability } from "../modules/databases/capability";
 import { nodeAddress, privateIpv4Of } from "../modules/domains/lookup";
 import { parallelBuildsOf, storedFacts } from "../modules/nodes/parallel-builds";
 import { serviceSpecFor, servicesOnNode } from "../modules/services";
+import { networkNoneCapability } from "../modules/services/network";
 import type { SecretBox } from "../security/secret-box";
 import { getSetting } from "../settings";
 import { type CompileMemo, compileMemo, type DesiredContributor } from "./contributors";
@@ -118,7 +121,35 @@ export function compileServiceSpec(
   for (const contributor of options.contributors ?? []) {
     contributor.service?.({ db, secrets: options.secrets, nodeId, service, spec, memo });
   }
+  isolate(db, nodeId, spec);
   return spec;
+}
+
+/**
+ * A spec without a network (ContainerConfig.network NONE) goes without
+ * anything that needs a path to the container, whatever rows a contributor
+ * found (a domain added before the network was turned off waits for it to
+ * come back): no routes, ports, aliases, timed exposes, tunnel or remote
+ * copies. The agent would refuse it otherwise (and keep the last spec it
+took, which may have a network), so a TCP or HTTP health check, which no
+op lets a service without a network have, sends it stopped. On a node whose agent never
+ * advertised service.network-none.v1 it goes stopped instead: that agent
+ * would ignore the field and run the container on the project network.
+ * The deploy refuses such a node first (deployments/engine.ts); this is
+ * the last line for a spec that reaches one anyway.
+ */
+function isolate(db: PanelDb, nodeId: string, spec: ServiceSpec): void {
+  if (spec.container?.network !== NetworkMode.NONE) return;
+  spec.ports = [];
+  spec.networkAliases = [];
+  spec.routing = undefined;
+  spec.devAccess = undefined;
+  if (spec.loadBalancer) spec.loadBalancer.remoteUpstreams = [];
+  // A TCP or HTTP check cannot reach it, and the agent would refuse the spec and keep the last one it took,
+  // which may have a network. The ops refuse such a check while the network is off; never run it networked.
+  const probe = spec.healthCheck?.probe.case;
+  if (probe === "tcp" || probe === "http") spec.stopped = true;
+  if (!nodeHasCapability(db, null, nodeId, networkNoneCapability)) spec.stopped = true;
 }
 
 const concurrency = { forbid: CronConcurrency.FORBID, allow: CronConcurrency.ALLOW, replace: CronConcurrency.REPLACE } as const;

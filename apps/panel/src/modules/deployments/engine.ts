@@ -58,6 +58,7 @@ import { panelServiceId } from "../nodes/panel-service";
 import { moveAccessToNode } from "../services/access-move";
 import { dataVolumes, writeSpec } from "../services/insert";
 import { assertMoveCancellable, cancelMoveRun, isNodeMove } from "../services/move-runs";
+import { nodesWithoutIsolation } from "../services/network";
 import { accessText, livePortsOf, mainPortChange, movePointed, pointedAt, pointsAny } from "../services/port-move";
 import { restoreProjectMove } from "../services/project-move-restore";
 import { loadService, type ServiceRow } from "../services/rows";
@@ -220,6 +221,16 @@ async function start(s: EngineState, d: DeploymentRow): Promise<void> {
     // A move with volumes rolls out only on the new node; the old one keeps its stopped copy meanwhile.
     .filter((id) => !(d.trigger === "move" && id === d.movedFromNodeId && dataVolumes(db, svc.id).length > 0));
   if (targets.length === 0) return void finish(s, d, "failed", "The service is not placed on any node.");
+  // Without a network only on agents that run it so: an older one would put it on the project network.
+  const runNetwork = readRunSettings(d.runSettings ?? runSettingsOf(spec), spec).network;
+  const tooOld = runNetwork === "none" ? nodesWithoutIsolation(db, s.deps.agents, targets) : [];
+  if (tooOld.length > 0)
+    return void finish(
+      s,
+      d,
+      "failed",
+      `${svc.name} runs without a network, and the agent on ${tooOld.join(", ")} cannot run a container without one yet (it would join the project network). Update the node, then deploy again.`,
+    );
 
   const now = new Date();
   const build = d.imageRef === null && needsBuild(spec);

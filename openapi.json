@@ -9940,7 +9940,7 @@
       "post": {
         "operationId": "backups.createPolicy",
         "summary": "Add a backup schedule",
-        "description": "Schedules backups of a service's database or one of its volumes to a destination, keeping the newest keepLast. Database services back up with the engine's dump tool; volumes as a tar.gz archive. selection (PostgreSQL, MySQL, MariaDB, MongoDB; needs nodes from 0.2.16) backs up only the chosen databases, or with exactly one database only some of its tables or collections (PostgreSQL tables with their schema); left out or null backs up everything on the server, for PostgreSQL the users and roles too. List the names with backups.listDatabases. A chosen name that no longer exists at backup time is skipped with a warning on the run; when nothing is left the run fails.",
+        "description": "Schedules backups of a service's database or one of its volumes to a destination, keeping the newest keepLast. Database services back up with the engine's dump tool; volumes as a tar.gz archive. selection (PostgreSQL, MySQL, MariaDB, MongoDB; needs nodes from 0.2.16) backs up only the chosen databases, or with exactly one database only some of its tables or collections (PostgreSQL tables with their schema); left out or null backs up everything on the server, for PostgreSQL the users and roles too. List the names with backups.listDatabases. A chosen name that no longer exists at backup time is skipped with a warning on the run; when nothing is left the run fails. A volume this service mounts from another service (services.setVolumes ownerServiceId) is refused with CONFLICT, reason sharedVolume: back it up from its owner, once (from 0.2.30).",
         "tags": [
           "backups"
         ],
@@ -12976,7 +12976,7 @@
       "post": {
         "operationId": "backups.runNow",
         "summary": "Back up now",
-        "description": "Starts one backup right away: of one schedule (policyId, with its selection; also a disabled one, counted toward its keepLast; refused with CONFLICT, reason running and the runId, while a backup of that schedule is still running), or a one-off of the database (everything on the server) or a volume to a destination (kept until deleted). Returns the run; follow it with backups.listRuns or the live service topic. To back up every enabled schedule of a service at once, use backups.runAll.",
+        "description": "Starts one backup right away: of one schedule (policyId, with its selection; also a disabled one, counted toward its keepLast; refused with CONFLICT, reason running and the runId, while a backup of that schedule is still running), or a one-off of the database (everything on the server) or a volume to a destination (kept until deleted). Returns the run; follow it with backups.listRuns or the live service topic. To back up every enabled schedule of a service at once, use backups.runAll. A one-off of a volume this service mounts from another service is refused with CONFLICT, reason sharedVolume: back it up from its owner (from 0.2.30).",
         "tags": [
           "backups"
         ],
@@ -16479,7 +16479,7 @@
       "post": {
         "operationId": "compose.create",
         "summary": "Create a compose stack",
-        "description": "Creates a compose stack and one member service per compose service on one node (members share volumes, so they stay on the same node). Deploys every member when deployNow is true. Beyond services.create, members' environment: blocks need env.edit and deploying needs services.deploy in the project.",
+        "description": "Creates a compose stack and one member service per compose service on one node (members share volumes, so they stay on the same node). A member with network_mode: none runs without a network (services.setNetwork none): it takes no ports or expose: entries (the file is refused), no domains and no other member reaches it; other network_mode values are ignored with a warning. Deploys every member when deployNow is true. Beyond services.create, members' environment: blocks need env.edit and deploying needs services.deploy in the project.",
         "tags": [
           "compose"
         ],
@@ -17604,6 +17604,8 @@
                         "cron",
                         "stickySessions",
                         "countryHeader",
+                        "network",
+                        "liveNetwork",
                         "entryNodeId",
                         "notes",
                         "members",
@@ -18766,6 +18768,39 @@
                         "countryHeader": {
                           "type": "boolean"
                         },
+                        "network": {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "liveNetwork": {
+                          "anyOf": [
+                            {
+                              "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                              "anyOf": [
+                                {
+                                  "const": "project",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "none",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "entryNodeId": {
                           "anyOf": [
                             {
@@ -18939,7 +18974,8 @@
                               "mountPath",
                               "kind",
                               "readOnly",
-                              "sharedWith"
+                              "sharedWith",
+                              "owner"
                             ],
                             "properties": {
                               "id": {
@@ -18991,6 +19027,34 @@
                                     }
                                   }
                                 }
+                              },
+                              "owner": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "name"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "pattern": "^[a-z0-9]{16}$",
+                                        "description": "Panel-issued id.",
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                        "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             }
                           }
@@ -19959,7 +20023,8 @@
                           "volumes",
                           "dependsOn",
                           "envKeys",
-                          "hasHealthCheck"
+                          "hasHealthCheck",
+                          "network"
                         ],
                         "properties": {
                           "composeService": {
@@ -20042,6 +20107,19 @@
                           },
                           "hasHealthCheck": {
                             "type": "boolean"
+                          },
+                          "network": {
+                            "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                            "anyOf": [
+                              {
+                                "const": "project",
+                                "type": "string"
+                              },
+                              {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            ]
                           }
                         }
                       }
@@ -20247,7 +20325,8 @@
                           "volumes",
                           "dependsOn",
                           "envKeys",
-                          "hasHealthCheck"
+                          "hasHealthCheck",
+                          "network"
                         ],
                         "properties": {
                           "composeService": {
@@ -20330,6 +20409,19 @@
                           },
                           "hasHealthCheck": {
                             "type": "boolean"
+                          },
+                          "network": {
+                            "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                            "anyOf": [
+                              {
+                                "const": "project",
+                                "type": "string"
+                              },
+                              {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            ]
                           }
                         }
                       }
@@ -30707,6 +30799,8 @@
                     "cron",
                     "stickySessions",
                     "countryHeader",
+                    "network",
+                    "liveNetwork",
                     "entryNodeId",
                     "notes",
                     "members",
@@ -31869,6 +31963,39 @@
                     "countryHeader": {
                       "type": "boolean"
                     },
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "entryNodeId": {
                       "anyOf": [
                         {
@@ -32042,7 +32169,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -32094,6 +32222,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -32974,7 +33130,7 @@
       "post": {
         "operationId": "domains.add",
         "summary": "Add a custom domain",
-        "description": "Adds a custom domain (and optional path) to a service and returns it together with the DNS record to create. The route goes live once DNS points at the service's node and a certificate is issued. Until the panel sees the domain reach the node, its certificate waits (certificate.waitingForDns) and the node serves it over plain HTTP, without the redirect to HTTPS. Set forward to make it a redirect-only domain, for example www to the apex. When its DNS is ok or proxied, the panel checks a few seconds later, once the node has the route, that the domain reaches the node (the domain's origin in domains.list); for a service that has not deployed yet (domain.noRoute) it checks once a deployment goes live. Refused on a compose stack, which runs no container of its own (put the domain on the member that serves it), and on a cron service (reason stackParent or cronService). A host whose registrable domain does not exist (no name servers: not registered, or a typo) is still added, with domain.warning (reason registrableMissing, with didYouMean when a domain the caller can see is a likely spelling) and dns.zoneMissing. A wildcard host *.example.com routes every name one level under example.com (shop.example.com, not a.b.example.com) with the same port, path, middlewares and HTTPS redirect, below every exact domain on any service; it needs a DNS record named * (dns.expected), checked through a random name under the base (dns.probe). Let's Encrypt cannot issue wildcard certificates over HTTP-01 and the panel has no DNS-01, so with https acme the node serves its default certificate: fine behind Cloudflare's proxy with SSL/TLS Full (certificate.wildcard cloudflareEdge), a browser warning otherwise (noCertificate); upload a wildcard certificate with domains.setCertificate for Full (strict) or DNS straight to the node. A wildcard is never primary (primary true is refused, reason wildcardPrimary), and is refused (BAD_REQUEST, field host) when its base is a public suffix (reason wildcardPublicSuffix), a node's automatic-domain wildcard (wildcardNodeDomain), covers the panel's own domain (wildcardPanelDomain), or the service is the panel itself (wildcardPanelService). Nodes whose agent is older than 0.2.25 get no route for it (domain.noRoute reason agentTooOld) until they update. The host * alone is the catch-all (0.2.26): every host that reaches the service's nodes and no exact or wildcard domain there routes, for example custom hostnames a proxy such as Cloudflare for SaaS sends to the node with their own Host header. It has no DNS record (dns.status ok, nothing expected) and no origin check, asks Let's Encrypt nothing (the node serves its default certificate: certificate.wildcard nodeDefault), takes no uploaded certificate, is never primary (wildcardPrimary), and is refused on the panel's own service (catchAllPanelService), on a service sharing a node with another service's catch-all (catchAllTaken), and to a caller who may not edit the domains of every other service on its nodes (CONFLICT hostTaken). Nodes older than 0.2.26 get no route for it (noRoute agentTooOld).",
+        "description": "Adds a custom domain (and optional path) to a service and returns it together with the DNS record to create. The route goes live once DNS points at the service's node and a certificate is issued. Until the panel sees the domain reach the node, its certificate waits (certificate.waitingForDns) and the node serves it over plain HTTP, without the redirect to HTTPS. Set forward to make it a redirect-only domain, for example www to the apex. When its DNS is ok or proxied, the panel checks a few seconds later, once the node has the route, that the domain reaches the node (the domain's origin in domains.list); for a service that has not deployed yet (domain.noRoute) it checks once a deployment goes live. Refused on a compose stack, which runs no container of its own (put the domain on the member that serves it), and on a cron service (reason stackParent or cronService). A host whose registrable domain does not exist (no name servers: not registered, or a typo) is still added, with domain.warning (reason registrableMissing, with didYouMean when a domain the caller can see is a likely spelling) and dns.zoneMissing. A wildcard host *.example.com routes every name one level under example.com (shop.example.com, not a.b.example.com) with the same port, path, middlewares and HTTPS redirect, below every exact domain on any service; it needs a DNS record named * (dns.expected), checked through a random name under the base (dns.probe). Let's Encrypt cannot issue wildcard certificates over HTTP-01 and the panel has no DNS-01, so with https acme the node serves its default certificate: fine behind Cloudflare's proxy with SSL/TLS Full (certificate.wildcard cloudflareEdge), a browser warning otherwise (noCertificate); upload a wildcard certificate with domains.setCertificate for Full (strict) or DNS straight to the node. A wildcard is never primary (primary true is refused, reason wildcardPrimary), and is refused (BAD_REQUEST, field host) when its base is a public suffix (reason wildcardPublicSuffix), a node's automatic-domain wildcard (wildcardNodeDomain), covers the panel's own domain (wildcardPanelDomain), or the service is the panel itself (wildcardPanelService). Nodes whose agent is older than 0.2.25 get no route for it (domain.noRoute reason agentTooOld) until they update. The host * alone is the catch-all (0.2.26): every host that reaches the service's nodes and no exact or wildcard domain there routes, for example custom hostnames a proxy such as Cloudflare for SaaS sends to the node with their own Host header. It has no DNS record (dns.status ok, nothing expected) and no origin check, asks Let's Encrypt nothing (the node serves its default certificate: certificate.wildcard nodeDefault), takes no uploaded certificate, is never primary (wildcardPrimary), and is refused on the panel's own service (catchAllPanelService), on a service sharing a node with another service's catch-all (catchAllTaken), and to a caller who may not edit the domains of every other service on its nodes (CONFLICT hostTaken). Nodes older than 0.2.26 get no route for it (noRoute agentTooOld). Refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
         "tags": [
           "domains"
         ],
@@ -33808,7 +33964,7 @@
       "post": {
         "operationId": "domains.addAuto",
         "summary": "Add an automatic domain",
-        "description": "Adds <name>.<wildcard> from the wildcard A record of the node the service runs on. Works right away with no DNS change. Fails when the node has no wildcard domain set, and on a compose stack or a cron service (reason stackParent or cronService): a stack's domains go on its members. When the wildcard's registrable domain has no name servers, the domain is still added and carries a warning (reason registrableMissing).",
+        "description": "Adds <name>.<wildcard> from the wildcard A record of the node the service runs on. Works right away with no DNS change. Fails when the node has no wildcard domain set, and on a compose stack or a cron service (reason stackParent or cronService): a stack's domains go on its members. When the wildcard's registrable domain has no name servers, the domain is still added and carries a warning (reason registrableMissing). Refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
         "tags": [
           "domains"
         ],
@@ -41389,7 +41545,7 @@
       "post": {
         "operationId": "exposures.openTimed",
         "summary": "Open a timed expose",
-        "description": "Opens a container port on node-ip:port for a limited time, only for the given IPs or CIDRs (default: the caller's IP). The agent closes it on time even if the panel is down. For local development and debugging, databases included: for a database it opens the database's port (ClickHouse also its HTTP port 8123) and the result has the client command; databases.connection gives the URL with the password. The relay adds no TLS, so a database without TLS of its own is reached unencrypted.",
+        "description": "Opens a container port on node-ip:port for a limited time, only for the given IPs or CIDRs (default: the caller's IP). The agent closes it on time even if the panel is down. For local development and debugging, databases included: for a database it opens the database's port (ClickHouse also its HTTP port 8123) and the result has the client command; databases.connection gives the URL with the password. The relay adds no TLS, so a database without TLS of its own is reached unencrypted. Refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
         "tags": [
           "exposures"
         ],
@@ -41689,7 +41845,7 @@
       "post": {
         "operationId": "exposures.setFirstRun",
         "summary": "Set first-run IP:port access",
-        "description": "Opens or closes the service's first-run IP:port access and sets whether it closes on its own (redirecting to the primary domain first) once a domain is live. Fields left out keep their value.",
+        "description": "Opens or closes the service's first-run IP:port access and sets whether it closes on its own (redirecting to the primary domain first) once a domain is live. Fields left out keep their value. Opening it is refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
         "tags": [
           "exposures"
         ],
@@ -44770,6 +44926,8 @@
                     "cron",
                     "stickySessions",
                     "countryHeader",
+                    "network",
+                    "liveNetwork",
                     "entryNodeId",
                     "notes",
                     "members",
@@ -45932,6 +46090,39 @@
                     "countryHeader": {
                       "type": "boolean"
                     },
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "entryNodeId": {
                       "anyOf": [
                         {
@@ -46105,7 +46296,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -46157,6 +46349,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -48012,6 +48232,8 @@
                     "cron",
                     "stickySessions",
                     "countryHeader",
+                    "network",
+                    "liveNetwork",
                     "entryNodeId",
                     "notes",
                     "members",
@@ -49174,6 +49396,39 @@
                     "countryHeader": {
                       "type": "boolean"
                     },
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "entryNodeId": {
                       "anyOf": [
                         {
@@ -49347,7 +49602,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -49399,6 +49655,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -68555,7 +68839,7 @@
       "post": {
         "operationId": "previews.updateSettings",
         "summary": "Turn PR previews on or off",
-        "description": "Turns PR previews on or off and sets their domain pattern and limit. Previews use the same environment as the service, so they reach the same database: turning them on requires acknowledgeSharedEnv true. Turning them off removes open previews.",
+        "description": "Turns PR previews on or off and sets their domain pattern and limit. Previews use the same environment as the service, so they reach the same database: turning them on requires acknowledgeSharedEnv true. Turning them off removes open previews. Turning them on is refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
         "tags": [
           "previews"
         ],
@@ -71413,7 +71697,7 @@
       "post": {
         "operationId": "services.clone",
         "summary": "Clone a service",
-        "description": "Copies a service (app, cron, database, Box, or a compose member as a standalone app) into the same or another project and node: source, build settings, environment (only when you can read it and may edit env, and files for file mounts, in the target project; its references to the source itself name the clone), health check, resources, crash policy, notes, and the main domain's access rules onto a new automatic domain. Domains, deploy history, cron jobs, backups, alerts and exposed ports are not copied. Volumes start empty or get a copy of the source's data (the source stops during the copy when stopSource is set, always for databases). A repository source (GitHub, a git URL, GitLab, Gitea or Bitbucket) keeps its Deploy on push setting unless deployOnPush says otherwise; while it is on, pushes to the branch deploy the clone too (through a repository webhook of its own when the connected GitHub account or a provider connection reads the repository). The clone is created stopped and named <name>-copy unless named. Needs services.view on the source and services.create in the target project.",
+        "description": "Copies a service (app, cron, database, Box, or a compose member as a standalone app) into the same or another project and node: source, build settings, environment (only when you can read it and may edit env, and files for file mounts, in the target project; its references to the source itself name the clone), health check, resources, crash policy, notes, and the main domain's access rules onto a new automatic domain. Domains, deploy history, cron jobs, backups, alerts and exposed ports are not copied. Volumes start empty or get a copy of the source's data (the source stops during the copy when stopSource is set, always for databases). A clone never shares a volume: one the source mounts from another service becomes the clone's own volume with the same name, path and read-only setting (a copy reads the owner's folder, and only the source stops for it, not the owner), and the source's own volumes that others mount are copied like any other. A source without a network (services.setNetwork none) makes a clone without one, which gets no automatic domain. A repository source (GitHub, a git URL, GitLab, Gitea or Bitbucket) keeps its Deploy on push setting unless deployOnPush says otherwise; while it is on, pushes to the branch deploy the clone too (through a repository webhook of its own when the connected GitHub account or a provider connection reads the repository). The clone is created stopped and named <name>-copy unless named. Needs services.view on the source and services.create in the target project.",
         "tags": [
           "services"
         ],
@@ -71537,6 +71821,8 @@
                         "cron",
                         "stickySessions",
                         "countryHeader",
+                        "network",
+                        "liveNetwork",
                         "entryNodeId",
                         "notes",
                         "members",
@@ -72699,6 +72985,39 @@
                         "countryHeader": {
                           "type": "boolean"
                         },
+                        "network": {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "liveNetwork": {
+                          "anyOf": [
+                            {
+                              "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                              "anyOf": [
+                                {
+                                  "const": "project",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "none",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "entryNodeId": {
                           "anyOf": [
                             {
@@ -72872,7 +73191,8 @@
                               "mountPath",
                               "kind",
                               "readOnly",
-                              "sharedWith"
+                              "sharedWith",
+                              "owner"
                             ],
                             "properties": {
                               "id": {
@@ -72924,6 +73244,34 @@
                                     }
                                   }
                                 }
+                              },
+                              "owner": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "name"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "pattern": "^[a-z0-9]{16}$",
+                                        "description": "Panel-issued id.",
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                        "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             }
                           }
@@ -73460,6 +73808,20 @@
                           },
                           "mountPath": {
                             "type": "string"
+                          },
+                          "sharedFrom": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "maxLength": 40,
+                                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -74086,6 +74448,8 @@
                     "cron",
                     "stickySessions",
                     "countryHeader",
+                    "network",
+                    "liveNetwork",
                     "entryNodeId",
                     "notes",
                     "members",
@@ -75248,6 +75612,39 @@
                     "countryHeader": {
                       "type": "boolean"
                     },
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "entryNodeId": {
                       "anyOf": [
                         {
@@ -75421,7 +75818,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -75473,6 +75871,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -75708,7 +76134,7 @@
       "post": {
         "operationId": "services.delete",
         "summary": "Delete a service",
-        "description": "Deletes a service with its containers, volumes, files, domains, deploy history and kept images on every node. Deleting a compose stack deletes its members. Protected services cannot be deleted. The caller repeats the service name to confirm.",
+        "description": "Deletes a service with its containers, volumes, files, domains, deploy history and kept images on every node. Deleting a compose stack deletes its members. Protected services cannot be deleted. Refused (CONFLICT, reason sharedVolume) while another service mounts one of its volumes: remove that mount from the other service first (services.setVolumes), so no service loses a folder it uses without being told. Deleting a service that mounts another's volume leaves that volume and its data with its owner. The caller repeats the service name to confirm.",
         "tags": [
           "services"
         ],
@@ -75838,6 +76264,8 @@
                     "cron",
                     "stickySessions",
                     "countryHeader",
+                    "network",
+                    "liveNetwork",
                     "entryNodeId",
                     "notes",
                     "members",
@@ -77000,6 +77428,39 @@
                     "countryHeader": {
                       "type": "boolean"
                     },
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "entryNodeId": {
                       "anyOf": [
                         {
@@ -77173,7 +77634,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -77225,6 +77687,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -77942,7 +78432,7 @@
       "post": {
         "operationId": "services.move",
         "summary": "Move a service to another node",
-        "description": "Moves a single-node service to another node: deploys it there, copies its volumes while the old copy is stopped, switches traffic, then removes the old copy. Its IP:port access (a database's exposed port, timed exposes, the first-run port) moves to the new node once it is live, on the same port unless another service has it there. Progress shows as a deployment with trigger move; on failure the service stays on the old node. services.moveImpact says beforehand what changes and which nodes can take it. Refused (CONFLICT, reason deployRunning, with the deploymentId and serviceId of that deploy) while a deploy of the service is queued or running, and (reason backupRunning or restoreRunning) while one of its backups or restores runs; with volumes, refused while either node is offline (UNAVAILABLE, reason offline) or its agent cannot copy volumes (NOT_IMPLEMENTED, reason agentTooOld); a database also needs a target whose agent runs its engine and, while exposed, keeps its port TLS only and takes clients without TLS when it allows them (CONFLICT, reason agentTooOld).",
+        "description": "Moves a single-node service to another node: deploys it there, copies its volumes while the old copy is stopped, switches traffic, then removes the old copy. Its IP:port access (a database's exposed port, timed exposes, the first-run port) moves to the new node once it is live, on the same port unless another service has it there. Progress shows as a deployment with trigger move; on failure the service stays on the old node. services.moveImpact says beforehand what changes and which nodes can take it. Refused (CONFLICT, reason deployRunning, with the deploymentId and serviceId of that deploy) while a deploy of the service is queued or running, and (reason backupRunning or restoreRunning) while one of its backups or restores runs; (reason sharedVolume) while it shares a volume with another service, as owner or as the one that mounts it, since services that share a volume run on one node; with volumes, refused while either node is offline (UNAVAILABLE, reason offline) or its agent cannot copy volumes (NOT_IMPLEMENTED, reason agentTooOld); a database also needs a target whose agent runs its engine and, while exposed, keeps its port TLS only and takes clients without TLS when it allows them (CONFLICT, reason agentTooOld).",
         "tags": [
           "services"
         ],
@@ -78497,6 +78987,10 @@
                                   {
                                     "const": "references",
                                     "type": "string"
+                                  },
+                                  {
+                                    "const": "sharedVolume",
+                                    "type": "string"
                                   }
                                 ]
                               },
@@ -78801,6 +79295,10 @@
                               },
                               {
                                 "const": "references",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sharedVolume",
                                 "type": "string"
                               }
                             ]
@@ -79302,7 +79800,7 @@
       "post": {
         "operationId": "services.setHealthCheck",
         "summary": "Set a service's health check and deploy strategy",
-        "description": "Sets the custom health check and how deploys roll out: rolling (zero downtime, health gated) or recreate, and how long a new version may take to become healthy. null = the default: the image's own HEALTHCHECK when it declares one (apps and compose members; deploys wait for Docker to call the container healthy, through its start period), else TCP on the first port. With the image's HEALTHCHECK the default health timeout (300) grows to its start period plus retries x (interval + timeout) plus a minute; any other timeout is used as set. Applies on the next deploy.",
+        "description": "Sets the custom health check and how deploys roll out: rolling (zero downtime, health gated) or recreate, and how long a new version may take to become healthy. null = the default: the image's own HEALTHCHECK when it declares one (apps and compose members; deploys wait for Docker to call the container healthy, through its start period), else TCP on the first port. With the image's HEALTHCHECK the default health timeout (300) grows to its start period plus retries x (interval + timeout) plus a minute; any other timeout is used as set. A service without a network (services.setNetwork none) takes only a command check (CONFLICT, reason noNetwork, for TCP and HTTP). Applies on the next deploy.",
         "tags": [
           "services"
         ],
@@ -79637,6 +80135,116 @@
                           "type": "integer"
                         }
                       }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "mutation",
+        "x-permission": "service:services.update",
+        "x-mcp": true
+      }
+    },
+    "/api/v1/services.setNetwork": {
+      "post": {
+        "operationId": "services.setNetwork",
+        "summary": "Turn a service's network on or off",
+        "description": "Sets a service's network: project (default) or none (docker --network none). With none the service has only a loopback interface: it cannot reach other services of the project, the node or the internet, and nothing can reach it; its host name, INTERNAL_URL and INTERNAL_HOST mean nothing. Use it for workers that must not talk to anyone, such as a build worker that only exchanges files with another service through a shared volume. Turning it on is refused (CONFLICT, reason inUse, details.blockers the comma-separated NetworkBlock values; the message says what to remove) while the service has domains, ports, IP:port access (first-run or timed), a Cloudflare tunnel, pull request previews or a TCP or HTTP health check (use a command check, the image's HEALTHCHECK, or none: the process running), for databases, Boxes, compose stacks and the panel (reason kind; compose members follow network_mode: none in their file), and while a node of the service runs an agent too old for it (reason agentTooOld). Applies on the next deploy, like other container settings: until then the running version keeps its network (liveNetwork). Added in 0.2.30.",
+        "tags": [
+          "services"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "serviceId",
+                  "network"
+                ],
+                "properties": {
+                  "serviceId": {
+                    "pattern": "^[a-z0-9]{16}$",
+                    "description": "Panel-issued id.",
+                    "type": "string"
+                  },
+                  "network": {
+                    "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                    "anyOf": [
+                      {
+                        "const": "project",
+                        "type": "string"
+                      },
+                      {
+                        "const": "none",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "network",
+                    "liveNetwork"
+                  ],
+                  "properties": {
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
                 }
@@ -80348,6 +80956,8 @@
                     "cron",
                     "stickySessions",
                     "countryHeader",
+                    "network",
+                    "liveNetwork",
                     "entryNodeId",
                     "notes",
                     "members",
@@ -81510,6 +82120,39 @@
                     "countryHeader": {
                       "type": "boolean"
                     },
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "entryNodeId": {
                       "anyOf": [
                         {
@@ -81683,7 +82326,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -81735,6 +82379,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -81970,7 +82642,7 @@
       "post": {
         "operationId": "services.setVolumes",
         "summary": "Set a service's volumes",
-        "description": "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node.",
+        "description": "Replaces a service's named volumes (persistent folders mounted into the container). Volumes are matched by name: new names are created, missing ones are removed with their data. Applies on the next deploy. Services with volumes run on one node. A volume with ownerServiceId is another service's volume mounted here too (a shared folder, for example a job folder two services exchange files through): name is that service's volume, mountPath is where this service sees it, and readOnly mounts it read only. The owner must be an app or cron service in the same project on the same node (both on one node only), and you need services.update on it; its data, backups and Files stay the owner's, and Shared with lists both sides. Removing a shared mount here never touches the data. Refused (CONFLICT, reason sharedVolume) to leave out a volume of this service that another service still mounts, and to turn a volume of the same name from own to shared or back in one call (remove it first). services.volumeChoices lists the volumes this service can mount. Both services run as their own image's user: when the two images run as different users, give both the same User (services.update container.user, for example 1000:1000) so files one writes are writable for the other.",
         "tags": [
           "services"
         ],
@@ -82024,6 +82696,11 @@
                         "readOnly": {
                           "default": false,
                           "type": "boolean"
+                        },
+                        "ownerServiceId": {
+                          "pattern": "^[a-z0-9]{16}$",
+                          "description": "Panel-issued id.",
+                          "type": "string"
                         }
                       }
                     }
@@ -82054,7 +82731,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -82106,6 +82784,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -82327,7 +83033,7 @@
       "post": {
         "operationId": "services.update",
         "summary": "Change a service's general settings",
-        "description": "Renames a service or changes its container settings (command, entrypoint, working directory, user, stop signal and timeout, init process), ports or cron schedule. Omitted fields keep their value. container.init: auto (default) runs Docker's init (Tini) as PID 1 to forward stop signals and reap zombies, unless the image runs its own init (s6-overlay's /init, tini, dumb-init, s6); on always; off never. Changes to what runs apply on the next deploy; a rename updates the network alias on the next deploy too. A database's command sets its server options (container.command; empty runs the image's own): a Redis, Valkey or KeyDB command must name its password variable ($REDIS_PASSWORD, $VALKEY_PASSWORD, $KEYDB_PASSWORD), or it is refused. Changing the main port (the first TCP port) to one that was not among the ports moves what sent traffic to the old one, as services.usePort does: the domains whose target port it was (a domain on another port stays), the first-run IP:port port and open timed exposes on it, and the Cloudflare tunnel on it. They move at once when no live version listens on the old port (nothing deployed, or the port was never deployed); otherwise when the next deploy rolls out, with its new containers, and back to the live version's port if that deploy fails or is cancelled (the port stays as set).",
+        "description": "Renames a service or changes its container settings (command, entrypoint, working directory, user, stop signal and timeout, init process), ports or cron schedule. Omitted fields keep their value. container.init: auto (default) runs Docker's init (Tini) as PID 1 to forward stop signals and reap zombies, unless the image runs its own init (s6-overlay's /init, tini, dumb-init, s6); on always; off never. Changes to what runs apply on the next deploy; a rename updates the network alias on the next deploy too. A database's command sets its server options (container.command; empty runs the image's own): a Redis, Valkey or KeyDB command must name its password variable ($REDIS_PASSWORD, $VALKEY_PASSWORD, $KEYDB_PASSWORD), or it is refused. A service without a network (services.setNetwork none) takes no ports (CONFLICT, reason noNetwork). Changing the main port (the first TCP port) to one that was not among the ports moves what sent traffic to the old one, as services.usePort does: the domains whose target port it was (a domain on another port stays), the first-run IP:port port and open timed exposes on it, and the Cloudflare tunnel on it. They move at once when no live version listens on the old port (nothing deployed, or the port was never deployed); otherwise when the next deploy rolls out, with its new containers, and back to the live version's port if that deploy fails or is cancelled (the port stays as set).",
         "tags": [
           "services"
         ],
@@ -82546,6 +83252,8 @@
                     "cron",
                     "stickySessions",
                     "countryHeader",
+                    "network",
+                    "liveNetwork",
                     "entryNodeId",
                     "notes",
                     "members",
@@ -83708,6 +84416,39 @@
                     "countryHeader": {
                       "type": "boolean"
                     },
+                    "network": {
+                      "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                      "anyOf": [
+                        {
+                          "const": "project",
+                          "type": "string"
+                        },
+                        {
+                          "const": "none",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "liveNetwork": {
+                      "anyOf": [
+                        {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "entryNodeId": {
                       "anyOf": [
                         {
@@ -83881,7 +84622,8 @@
                           "mountPath",
                           "kind",
                           "readOnly",
-                          "sharedWith"
+                          "sharedWith",
+                          "owner"
                         ],
                         "properties": {
                           "id": {
@@ -83933,6 +84675,34 @@
                                 }
                               }
                             }
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[a-z0-9]{16}$",
+                                    "description": "Panel-issued id.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                    "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -84168,7 +84938,7 @@
       "post": {
         "operationId": "services.usePort",
         "summary": "Switch a service to the port its app listens on",
-        "description": "For a deploy that failed because the app listens on another port than the service's (Deployment.portHint, \"The app listens on port 6000, not 80.\"): sets the service's first TCP port to port (replacing fromPort, the one the failed deploy checked), moves what sent traffic to fromPort there (its domains, its first-run IP:port access and open timed exposes, its Cloudflare tunnel), and starts a deploy, which returns. A built app's PORT follows the port as usual. When a live version serves, those move when the new deployment rolls out, so the live one keeps its routes and addresses meanwhile, and they and the port go back to fromPort if that deployment fails or is cancelled; when the live version listens on yet another port (one set by hand with services.update since), what points at that port moves with them and goes back there. Needs services.deploy too. Refused (CONFLICT) for compose members (their ports come from the stack's compose file) and services other than apps, with reason portChanged when the service's first port is no longer fromPort, and with reason deployRunning (deploymentId, serviceId) while a deploy of it is queued or running.",
+        "description": "For a deploy that failed because the app listens on another port than the service's (Deployment.portHint, \"The app listens on port 6000, not 80.\"): sets the service's first TCP port to port (replacing fromPort, the one the failed deploy checked), moves what sent traffic to fromPort there (its domains, its first-run IP:port access and open timed exposes, its Cloudflare tunnel), and starts a deploy, which returns. A built app's PORT follows the port as usual. When a live version serves, those move when the new deployment rolls out, so the live one keeps its routes and addresses meanwhile, and they and the port go back to fromPort if that deployment fails or is cancelled; when the live version listens on yet another port (one set by hand with services.update since), what points at that port moves with them and goes back there. Needs services.deploy too. Refused (CONFLICT) for compose members (their ports come from the stack's compose file) and services other than apps, with reason portChanged when the service's first port is no longer fromPort, and with reason deployRunning (deploymentId, serviceId) while a deploy of it is queued or running. Refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
         "tags": [
           "services"
         ],
@@ -84291,6 +85061,124 @@
         },
         "x-op-kind": "mutation",
         "x-permission": "service:services.update",
+        "x-mcp": true
+      }
+    },
+    "/api/v1/services.volumeChoices": {
+      "get": {
+        "operationId": "services.volumeChoices",
+        "summary": "List volumes a service can mount from other services",
+        "description": "Lists the volumes of the other app and cron services in the service's project that you can see, with whether services.setVolumes can mount each one here (ownerServiceId) and if not, why: the two run on different nodes, either runs on more than one node, you lack services.update on the owner, the owner's kind cannot share, or this service has its own volume of that name. Added in 0.2.30.",
+        "tags": [
+          "services"
+        ],
+        "security": [
+          {
+            "session": [],
+            "sessionKey": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serviceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9]{16}$",
+              "description": "Panel-issued id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "choices"
+                  ],
+                  "properties": {
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "ownerServiceId",
+                          "ownerName",
+                          "name",
+                          "mountPath",
+                          "mounted",
+                          "blockedBy"
+                        ],
+                        "properties": {
+                          "ownerServiceId": {
+                            "pattern": "^[a-z0-9]{16}$",
+                            "description": "Panel-issued id.",
+                            "type": "string"
+                          },
+                          "ownerName": {
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                            "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "mountPath": {
+                            "type": "string"
+                          },
+                          "mounted": {
+                            "type": "boolean"
+                          },
+                          "blockedBy": {
+                            "anyOf": [
+                              {
+                                "const": "otherNode",
+                                "type": "string"
+                              },
+                              {
+                                "const": "placements",
+                                "type": "string"
+                              },
+                              {
+                                "const": "access",
+                                "type": "string"
+                              },
+                              {
+                                "const": "kind",
+                                "type": "string"
+                              },
+                              {
+                                "const": "nameTaken",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-op-kind": "query",
+        "x-permission": "service:services.view",
         "x-mcp": true
       }
     },
@@ -85446,6 +86334,8 @@
                         "cron",
                         "stickySessions",
                         "countryHeader",
+                        "network",
+                        "liveNetwork",
                         "entryNodeId",
                         "notes",
                         "members",
@@ -86608,6 +87498,39 @@
                         "countryHeader": {
                           "type": "boolean"
                         },
+                        "network": {
+                          "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                          "anyOf": [
+                            {
+                              "const": "project",
+                              "type": "string"
+                            },
+                            {
+                              "const": "none",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "liveNetwork": {
+                          "anyOf": [
+                            {
+                              "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+                              "anyOf": [
+                                {
+                                  "const": "project",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "none",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "entryNodeId": {
                           "anyOf": [
                             {
@@ -86781,7 +87704,8 @@
                               "mountPath",
                               "kind",
                               "readOnly",
-                              "sharedWith"
+                              "sharedWith",
+                              "owner"
                             ],
                             "properties": {
                               "id": {
@@ -86833,6 +87757,34 @@
                                     }
                                   }
                                 }
+                              },
+                              "owner": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "name"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "pattern": "^[a-z0-9]{16}$",
+                                        "description": "Panel-issued id.",
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                                        "description": "DNS-safe; the service's host name on the project network. Unique in its project.",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             }
                           }
@@ -99670,7 +100622,7 @@
       "post": {
         "operationId": "tunnels.set",
         "summary": "Turn a Cloudflare tunnel on or off",
-        "description": "Turns the service's Cloudflare tunnel on or off. quick mode starts a temporary trycloudflare.com URL (default 2 hours, at most 24). token mode uses this service's tunnel token, or the global one from settings, for a permanent hostname. Fields left out keep their value; token null removes the service's own token.",
+        "description": "Turns the service's Cloudflare tunnel on or off. quick mode starts a temporary trycloudflare.com URL (default 2 hours, at most 24). token mode uses this service's tunnel token, or the global one from settings, for a permanent hostname. Fields left out keep their value; token null removes the service's own token. Turning it on is refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
         "tags": [
           "tunnels"
         ],

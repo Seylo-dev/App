@@ -14,6 +14,7 @@ import { serviceImageHealthCheck } from "../deployments/image-health";
 import { appPort } from "../domains/lookup";
 import { latestCopy, latestTransfer } from "./copies";
 import { displaySource } from "./git-url";
+import { liveNetworkOf } from "./network";
 import { readSpec, restartDelaySeconds, type ServiceSpecJson } from "./spec";
 import { runtimeStatus, serviceStatus, serviceUsage } from "./status";
 
@@ -246,6 +247,8 @@ export function toDetail(db: PanelDb, agents: AgentHub, row: ServiceRow): Servic
     cron: spec.cron && { ...spec.cron, schedule: normalizeCronSchedule(spec.cron.schedule) },
     stickySessions: spec.stickySessions,
     countryHeader: spec.countryHeader,
+    network: spec.network,
+    liveNetwork: liveNetworkOf(db, row),
     entryNodeId: entryNodeOf(spec.entryNodeId, summary.placements),
     notes: row.notes,
     members: all.slice(1).map((m) => ({
@@ -274,9 +277,24 @@ export function entryNodeOf(chosen: string | null, placements: readonly { nodeId
   return placements.some((p) => p.nodeId === chosen) ? chosen : null;
 }
 
-/** A service's volumes and file mounts, with the compose members that share each folder. */
+/**
+ * A service's volumes and file mounts, with the other services that mount
+ * each folder (compose members, or services sharing a volume) and, for one
+ * that lives in another service's folder, that owner.
+ */
 export function volumesOf(db: PanelDb, serviceId: string): ServiceDetail["volumes"] {
   const own = db.select().from(volumes).where(eq(volumes.serviceId, serviceId)).orderBy(asc(volumes.name)).all();
+  const ownerIds = [...new Set(own.flatMap((v) => (v.ownerServiceId && v.ownerServiceId !== serviceId ? [v.ownerServiceId] : [])))];
+  const ownerNames = new Map(
+    ownerIds.length === 0
+      ? []
+      : db
+          .select({ id: services.id, name: services.name })
+          .from(services)
+          .where(inArray(services.id, ownerIds))
+          .all()
+          .map((r) => [r.id, r.name]),
+  );
   return own.map((v) => {
     const folderOwner = v.ownerServiceId ?? serviceId;
     const sharing = db
@@ -293,6 +311,10 @@ export function volumesOf(db: PanelDb, serviceId: string): ServiceDetail["volume
       kind: v.kind,
       readOnly: v.readOnly,
       sharedWith: sharing.map((r) => ({ id: r.id, name: r.name })),
+      owner:
+        v.ownerServiceId && v.ownerServiceId !== serviceId
+          ? { id: v.ownerServiceId, name: ownerNames.get(v.ownerServiceId) ?? v.ownerServiceId }
+          : null,
     };
   });
 }

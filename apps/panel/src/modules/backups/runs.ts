@@ -9,7 +9,7 @@ import type { Static } from "@sinclair/typebox";
 import { Cron } from "croner";
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 import type { PanelDb } from "../../db/client";
-import { backupDestinations, backupPolicies, backupRuns, volumes } from "../../db/schema";
+import { backupDestinations, backupPolicies, backupRuns, services, volumes } from "../../db/schema";
 import type { BackupContents, BackupSelection } from "../../db/schema/backups";
 import type { Deps } from "../../deps";
 import { serviceSubject } from "../alerts/subject";
@@ -266,6 +266,25 @@ export function checkTarget(db: PanelDb, serviceId: string, target: "database" |
     .get();
   if (volume?.kind !== "volume") throw new OpError("BAD_REQUEST", "That volume does not belong to this service.", { field: "volumeId" });
   return volume;
+}
+
+/**
+ * Refuses a new backup schedule or one-off backup of a volume a standalone
+ * service mounts from another service (CONFLICT, reason sharedVolume): the
+ * folder is the owner's, so it is backed up once, from the owner. Compose
+ * members sharing a volume inside their stack keep backing it up from
+ * either, as before.
+ */
+export function assertBacksUpOwnVolume(db: PanelDb, serviceId: string, volume: { ownerServiceId: string | null; name: string } | null) {
+  if (!volume?.ownerServiceId || volume.ownerServiceId === serviceId) return;
+  const service = db.select({ parentId: services.parentId }).from(services).where(eq(services.id, serviceId)).get();
+  if (service?.parentId) return;
+  const owner = db.select({ name: services.name }).from(services).where(eq(services.id, volume.ownerServiceId)).get();
+  throw new OpError(
+    "CONFLICT",
+    `${volume.name} is ${owner?.name ?? "another service"}'s volume, mounted here. Back it up from ${owner?.name ?? "its owner"}: its backup covers every service that mounts it.`,
+    { field: "volumeId", reason: "sharedVolume", serviceId: volume.ownerServiceId },
+  );
 }
 
 /**

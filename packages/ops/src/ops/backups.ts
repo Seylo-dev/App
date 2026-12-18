@@ -284,7 +284,7 @@ export const createPolicy = defineOp({
   kind: "mutation",
   summary: "Add a backup schedule",
   description:
-    "Schedules backups of a service's database or one of its volumes to a destination, keeping the newest keepLast. Database services back up with the engine's dump tool; volumes as a tar.gz archive. selection (PostgreSQL, MySQL, MariaDB, MongoDB; needs nodes from 0.2.16) backs up only the chosen databases, or with exactly one database only some of its tables or collections (PostgreSQL tables with their schema); left out or null backs up everything on the server, for PostgreSQL the users and roles too. List the names with backups.listDatabases. A chosen name that no longer exists at backup time is skipped with a warning on the run; when nothing is left the run fails.",
+    "Schedules backups of a service's database or one of its volumes to a destination, keeping the newest keepLast. Database services back up with the engine's dump tool; volumes as a tar.gz archive. selection (PostgreSQL, MySQL, MariaDB, MongoDB; needs nodes from 0.2.16) backs up only the chosen databases, or with exactly one database only some of its tables or collections (PostgreSQL tables with their schema); left out or null backs up everything on the server, for PostgreSQL the users and roles too. List the names with backups.listDatabases. A chosen name that no longer exists at backup time is skipped with a warning on the run; when nothing is left the run fails. A volume this service mounts from another service (services.setVolumes ownerServiceId) is refused with CONFLICT, reason sharedVolume: back it up from its owner, once (from 0.2.30).",
   input: Type.Object({
     serviceId: Id,
     target: BackupTarget,
@@ -337,7 +337,7 @@ export const runNow = defineOp({
   kind: "mutation",
   summary: "Back up now",
   description:
-    "Starts one backup right away: of one schedule (policyId, with its selection; also a disabled one, counted toward its keepLast; refused with CONFLICT, reason running and the runId, while a backup of that schedule is still running), or a one-off of the database (everything on the server) or a volume to a destination (kept until deleted). Returns the run; follow it with backups.listRuns or the live service topic. To back up every enabled schedule of a service at once, use backups.runAll.",
+    "Starts one backup right away: of one schedule (policyId, with its selection; also a disabled one, counted toward its keepLast; refused with CONFLICT, reason running and the runId, while a backup of that schedule is still running), or a one-off of the database (everything on the server) or a volume to a destination (kept until deleted). Returns the run; follow it with backups.listRuns or the live service topic. To back up every enabled schedule of a service at once, use backups.runAll. A one-off of a volume this service mounts from another service is refused with CONFLICT, reason sharedVolume: back it up from its owner (from 0.2.30).",
   input: Type.Object({
     serviceId: Id,
     policyId: Type.Optional(Id),

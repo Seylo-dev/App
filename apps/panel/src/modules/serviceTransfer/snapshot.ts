@@ -346,6 +346,12 @@ export function snapshotService(ctx: OpContext, svc: ServiceRow, options: { sour
   );
   if (spec.previews.enabled || readSpec(svc.spec).previews.enabled)
     leftOut.push({ what: "Previews", why: "Preview services follow pull requests here; the import keeps previews off." });
+  // A volume it mounts from another service is that service's data: it goes with that service's export.
+  for (const v of allVolumes.filter((v) => v.kind === "volume" && v.ownerServiceId && v.ownerServiceId !== svc.id))
+    leftOut.push({
+      what: `Volume ${v.name} (mounted from another service)`,
+      why: "It is the other service's data and goes with its export. Mount it again after both are imported.",
+    });
 
   const doc: Doc = {
     name: svc.name,
@@ -365,6 +371,7 @@ export function snapshotService(ctx: OpContext, svc: ServiceRow, options: { sour
       cron: spec.cron && { ...spec.cron, schedule: normalizeCronSchedule(spec.cron.schedule) },
       stickySessions: spec.stickySessions,
       countryHeader: spec.countryHeader,
+      ...(spec.network === "none" ? { network: "none" as const } : {}),
       watchPaths: spec.watchPaths,
       previews: { enabled: false, maxPreviews: spec.previews.maxPreviews },
     },

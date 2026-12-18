@@ -9,6 +9,7 @@ import { cloudflareTunnels, settings } from "../../db/schema";
 import { implement, type OpContext } from "../../ops/implement";
 import { getSetting, setSetting } from "../../settings";
 import { appPort, getService, invalidateService } from "../domains/lookup";
+import { assertRowHasNetwork } from "../services/network";
 import { effectiveToken, quickTunnelMinutes, tunnelRow, tunnelView } from "./logic";
 
 function settingsView(ctx: OpContext) {
@@ -20,6 +21,7 @@ export const get = implement(tunnelOps.get, (input, ctx) => tunnelView(ctx, inpu
 
 export const set = implement(tunnelOps.set, (input, ctx) => {
   const service = getService(ctx.db, input.serviceId);
+  if (input.enabled === true) assertRowHasNetwork(service, "a Cloudflare tunnel");
   const current = tunnelRow(ctx.db, service.id);
   const mode = input.mode ?? current?.mode ?? "quick";
   const targetPort = input.targetPort ?? current?.targetPort ?? appPort(ctx.db, service);

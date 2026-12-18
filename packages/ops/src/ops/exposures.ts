@@ -112,7 +112,7 @@ export const setFirstRun = defineOp({
   kind: "mutation",
   summary: "Set first-run IP:port access",
   description:
-    "Opens or closes the service's first-run IP:port access and sets whether it closes on its own (redirecting to the primary domain first) once a domain is live. Fields left out keep their value.",
+    "Opens or closes the service's first-run IP:port access and sets whether it closes on its own (redirecting to the primary domain first) once a domain is live. Fields left out keep their value. Opening it is refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
   input: Type.Object({
     serviceId: Id,
     /** false closes the listener now; true opens it again. */
@@ -131,7 +131,7 @@ export const openTimed = defineOp({
   kind: "mutation",
   summary: "Open a timed expose",
   description:
-    "Opens a container port on node-ip:port for a limited time, only for the given IPs or CIDRs (default: the caller's IP). The agent closes it on time even if the panel is down. For local development and debugging, databases included: for a database it opens the database's port (ClickHouse also its HTTP port 8123) and the result has the client command; databases.connection gives the URL with the password. The relay adds no TLS, so a database without TLS of its own is reached unencrypted.",
+    "Opens a container port on node-ip:port for a limited time, only for the given IPs or CIDRs (default: the caller's IP). The agent closes it on time even if the panel is down. For local development and debugging, databases included: for a database it opens the database's port (ClickHouse also its HTTP port 8123) and the result has the client command; databases.connection gives the URL with the password. The relay adds no TLS, so a database without TLS of its own is reached unencrypted. Refused for a service without a network (services.setNetwork none; CONFLICT, reason noNetwork).",
   input: Type.Object({
     serviceId: Id,
     /** Defaults to a database's port, else the service's main port. A database takes only its own port (ClickHouse also 8123). */

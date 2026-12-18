@@ -18,6 +18,7 @@ import { tokenForInstallation } from "../github/app";
 import { deleteServiceTree } from "../services/delete";
 import { withoutCredentials } from "../services/git-url";
 import { insertService, writeSpec } from "../services/insert";
+import { assertNodesIsolate, networkBlockers, placementNodes } from "../services/network";
 import { publishService } from "../services/ops";
 import { nameKey, type ServiceRow } from "../services/rows";
 import { assertCredentialHost, assertImageAllowed } from "../services/source-guard";
@@ -225,6 +226,7 @@ export function diffMembers(
       dependsOn: [],
       envKeys: [],
       hasHealthCheck: false,
+      network: readSpec(m.spec).network,
     });
   }
   return { members: out, conflicts };
@@ -254,6 +256,7 @@ function previewOf(p: MemberPlan, action: MemberPreview["action"], shared: Map<s
     dependsOn: p.dependsOn,
     envKeys: Object.keys(p.env).sort(),
     hasHealthCheck: p.healthCheck !== null,
+    network: p.network,
   };
 }
 
@@ -269,6 +272,32 @@ export interface ApplyOptions {
 }
 
 /** Creates, updates and deletes members to match the plan, then deploys what changed. */
+/**
+ * Members the file runs with network_mode: none (0.2.30). One that has it
+ * already, or is new, only needs a node whose agent runs it so. One that
+ * turns it on now must not have what reaches it from outside the file: its
+ * domains, IP:port access or tunnel would stop working without a word
+ * (ports, expose and health checks come from the file, which plan.ts
+ * checked). CONFLICT, reason noNetwork or agentTooOld.
+ */
+function assertMembersIsolate(deps: Deps, plan: StackPlan, existing: Map<string, ServiceRow>, nodeId: string): void {
+  for (const p of plan.members) {
+    if (p.network !== "none") continue;
+    const current = existing.get(p.composeService);
+    const nodes = current ? placementNodes(deps.db, current.id) : [nodeId];
+    assertNodesIsolate(deps.db, deps.agents, { name: p.name, spec: { ...defaultSpec(), network: "none" } }, nodes);
+    if (!current || readSpec(current.spec).network === "none") continue;
+    const blockers = networkBlockers(deps.db, current).filter((b) => b.block !== "ports" && b.block !== "healthCheck");
+    if (blockers.length === 0) continue;
+    const steps = blockers.map((b) => b.message);
+    throw new OpError(
+      "CONFLICT",
+      `${p.composeService}: network_mode: none means nothing can reach it, so first ${steps.length === 1 ? steps[0] : `${steps.slice(0, -1).join(", ")} and ${steps.at(-1)}`}.`,
+      { reason: "noNetwork", blockers: blockers.map((b) => b.block).join(",") },
+    );
+  }
+}
+
 export async function applyPlan(deps: Deps, options: ApplyOptions): Promise<MemberPreview[]> {
   const { stack, plan } = options;
   const { members: diff, conflicts } = diffMembers(deps, stack, plan, stack.projectId);
@@ -278,6 +307,7 @@ export async function applyPlan(deps: Deps, options: ApplyOptions): Promise<Memb
   const existing = new Map(members(deps, stack.id).map((m) => [readSpec(m.spec).member?.composeService ?? m.name, m]));
   const changed = new Set<string>();
   const created: string[] = [];
+  assertMembersIsolate(deps, plan, existing, options.nodeId);
 
   const ids = deps.db.transaction((tx) => {
     const idByCompose = new Map<string, string>();

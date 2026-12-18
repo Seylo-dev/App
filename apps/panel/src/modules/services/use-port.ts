@@ -21,6 +21,7 @@ import { implement } from "../../ops/implement";
 import { assertNoActiveDeploy, queueDeploy } from "../deployments/queue";
 import { panelServiceId } from "../nodes/panel-service";
 import { assertNoActiveCopy } from "./copies";
+import { assertRowHasNetwork } from "./network";
 import { actorOf, updateSpec } from "./ops";
 import { accessOn, accessText, afterDomainsMoved, moveAccess } from "./port-move";
 import { loadService } from "./rows";
@@ -36,6 +37,7 @@ export const usePort = implement(serviceOps.usePort, (input, ctx) => {
   if (svc.kind !== "app" || svc.id === panelServiceId) {
     throw new OpError("CONFLICT", "Only an app service's port can be switched this way.", { reason: "notApp" });
   }
+  assertRowHasNetwork(svc, "a port");
   // It deploys: the right to deploy too, like services.start of a service never deployed.
   if (!ctx.access.can("services.deploy", { type: "service", id: svc.id })) {
     throw new OpError("FORBIDDEN", "Switching the port deploys the service, which needs the services.deploy permission.", {

@@ -17,6 +17,7 @@ import { buildEnvGraph, type EnvGraph } from "../env/graph";
 import { inviteStatus } from "../invites/rows";
 import { activeCopy, activeExport, activeImport } from "./copies";
 import { nameKey, type ServiceRow } from "./rows";
+import { sharedVolumeBlock } from "./shared-volumes";
 import { assertSourceAllowed } from "./source-guard";
 import { readSpec } from "./spec";
 
@@ -318,6 +319,8 @@ function blockersFor(ctx: OpContext, svc: ServiceRow, targetProjectId: string, t
   if (activeCopy(ctx.db, svc.id)) block("copying", "Wait for its data copy to finish.");
   if (activeExport(ctx.db, svc.id)) block("exporting", "Wait for the export that downloads its data to end, or stop it.");
   if (activeImport(ctx.db, svc.id)) block("importing", "Finish or discard its import first: its files still go up into this project.");
+  const shared = targetProjectId !== svc.projectId ? sharedVolumeBlock(ctx.db, svc.id, "project") : null;
+  if (shared) block("sharedVolume", shared);
   if (targetProjectId !== svc.projectId) {
     const planted = plantedReferences(to, svc.name, svc.kind, svc.id);
     if (planted.length > 0)

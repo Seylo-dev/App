@@ -81,7 +81,7 @@ import { readSpec, type ServiceSpecJson } from "./spec";
 export const cloneDataJobType = "services.cloneData";
 
 type CloneDataBlock = Static<typeof serviceOps.CloneDataBlock>;
-type AutoDomainBlock = "noWildcardDomain" | "noPort" | "permission" | "taken";
+type AutoDomainBlock = "noWildcardDomain" | "noPort" | "noNetwork" | "permission" | "taken";
 
 const nameMax = 40;
 
@@ -200,6 +200,8 @@ function planClone(ctx: OpContext, svc: ServiceRow, input: { projectId?: string;
   if (!host) autoDomainBlock = "noWildcardDomain";
   // A portless app built from a repository listens on its domains' port or 80 (its PORT): it gets one too.
   else if (appPort(ctx.db, svc) === null || isDatabase) autoDomainBlock = "noPort";
+  // The clone keeps the source's network setting: without one, nothing could reach a domain.
+  else if (spec.network === "none") autoDomainBlock = "noNetwork";
   else if (!can("domains.edit", "project", projectId)) autoDomainBlock = "permission";
   else if (ctx.db.select({ id: domains.id }).from(domains).where(eq(domains.host, host)).get()) autoDomainBlock = "taken";
   const primary = can("domains.view", "service", svc.id) ? primaryDomain(ctx.db, svc.id) : undefined;
@@ -242,6 +244,12 @@ function planClone(ctx: OpContext, svc: ServiceRow, input: { projectId?: string;
   };
 }
 
+/** The owner's name when the source mounts this volume from another service (the clone gets its own). */
+function sharedFrom(ctx: Pick<OpContext, "db">, v: typeof volumes.$inferSelect): string | null {
+  if (!v.ownerServiceId || v.ownerServiceId === v.serviceId) return null;
+  return ctx.db.select({ name: services.name }).from(services).where(eq(services.id, v.ownerServiceId)).get()?.name ?? null;
+}
+
 export const clonePreview = implement(serviceOps.clonePreview, (input, ctx) => {
   const plan = planClone(ctx, loadService(ctx.db, input.serviceId), input);
   return {
@@ -250,7 +258,7 @@ export const clonePreview = implement(serviceOps.clonePreview, (input, ctx) => {
     projectId: plan.projectId,
     nodeId: plan.nodeId,
     env: plan.env,
-    volumes: plan.dataVolumes.map((v) => ({ name: v.name, mountPath: v.mountPath })),
+    volumes: plan.dataVolumes.map((v) => ({ name: v.name, mountPath: v.mountPath, sharedFrom: sharedFrom(ctx, v) })),
     data: { available: plan.dataBlock === null, blockedBy: plan.dataBlock, alwaysStops: plan.isDatabase },
     autoDomain: plan.autoDomain,
     middlewares: plan.middlewares !== null && plan.autoDomain !== null,
@@ -270,6 +278,7 @@ const dataBlockErrors: Record<CloneDataBlock, [code: "FORBIDDEN" | "CONFLICT" | 
 const autoDomainErrors: Record<AutoDomainBlock, [code: "CONFLICT" | "FORBIDDEN" | "BAD_REQUEST", message: string]> = {
   noWildcardDomain: ["CONFLICT", "The clone's node has no wildcard domain. Set one on the node first."],
   noPort: ["BAD_REQUEST", "Only services with a port get an automatic domain."],
+  noNetwork: ["CONFLICT", "The service runs without a network, and so will its clone: nothing could reach a domain."],
   permission: ["FORBIDDEN", "Adding a domain needs the domains.edit permission in the target project."],
   taken: ["CONFLICT", "That automatic domain is already in use. Name the clone differently."],
 };

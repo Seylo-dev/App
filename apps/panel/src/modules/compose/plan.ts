@@ -4,7 +4,8 @@
 
 import { posix } from "node:path";
 import { stringifyEnv } from "@seylo/env-analyzer";
-import type { ComposeSource, ContainerSettings, HealthCheck, Port, Resources, ServiceSpecJson } from "../services/spec";
+import { OpError } from "@seylo/ops";
+import type { ComposeSource, ContainerSettings, HealthCheck, NetworkMode, Port, Resources, ServiceSpecJson } from "../services/spec";
 import { defaultContainer, defaultResources } from "../services/spec";
 
 export interface MemberPlan {
@@ -27,6 +28,8 @@ export interface MemberPlan {
   resources: Resources;
   replicas: number;
   restart: boolean;
+  /** network_mode: none in the file: the member runs without a network (services.setNetwork none). */
+  network: NetworkMode;
 }
 
 export interface StackPlan {
@@ -192,8 +195,17 @@ export function planStack(
         warnings.push(`${composeName}: the bind mount ${v.source ?? ""}:${v.target} is ignored; use a named volume.`);
     }
 
-    if (svc.network_mode && svc.network_mode !== "bridge")
+    // none is honoured (no network at all, as docker compose runs it); the other modes would share
+    // the host's or another container's network, which members never do.
+    const network: NetworkMode = svc.network_mode === "none" ? "none" : "project";
+    if (svc.network_mode && svc.network_mode !== "bridge" && svc.network_mode !== "none")
       warnings.push(`${composeName}: network_mode ${svc.network_mode} is ignored; members share the project network.`);
+    if (network === "none" && ports.length > 0)
+      throw new OpError(
+        "BAD_REQUEST",
+        `${composeName}: network_mode: none takes no ports: or expose: entries, since nothing can connect to a service without a network. Remove them from the compose file.`,
+        { reason: "noNetwork" },
+      );
     if (svc.privileged) warnings.push(`${composeName}: privileged mode is not supported and is ignored.`);
 
     const env: Record<string, string> = {};
@@ -232,6 +244,7 @@ export function planStack(
       },
       replicas: Math.min(32, Math.max(1, svc.deploy?.replicas ?? 1)),
       restart: svc.restart !== "no",
+      network,
     };
   });
   return { members, warnings };
@@ -277,6 +290,7 @@ export function memberSpec(plan: MemberPlan, stackSource: ComposeSource, base: S
     healthCheck: plan.healthCheck,
     crashPolicy: { ...base.crashPolicy, restart: plan.restart },
     resources: plan.resources,
+    network: plan.network,
     member: {
       composeService: plan.composeService,
       dependsOn: [],
@@ -309,6 +323,8 @@ export function fingerprint(
     restart: spec.crashPolicy.restart,
     resources: spec.resources,
     member,
+    // Only when off, so members from before it compare as they did.
+    ...(spec.network === "none" ? { network: "none" } : {}),
     env,
     volumes: [...volumes].sort((a, b) => a.name.localeCompare(b.name)),
   });

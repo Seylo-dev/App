@@ -1024,6 +1024,19 @@
             "countryHeader": {
               "type": "boolean"
             },
+            "network": {
+              "description": "project (default): the project's private network; other services reach it by its name. none: no network at all (docker --network none), only loopback: it reaches nothing (other services, the node, the internet) and nothing reaches it, so it has no domains, ports, IP:port access, tunnel or previews, and its health check runs inside the container (command or the image's HEALTHCHECK) or is just the process running. Logs, metrics, Console, Shell, Files and rolling deploys work as usual.",
+              "anyOf": [
+                {
+                  "const": "project",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ]
+            },
             "watchPaths": {
               "maxItems": 50,
               "type": "array",

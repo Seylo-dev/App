@@ -47,6 +47,7 @@ import {
   GitBranch,
   GitProviderKind,
   HealthCheck,
+  NetworkMode,
   Port,
   ReferenceEffect,
   RepoFullPath,
@@ -261,6 +262,11 @@ export const PortableSpec = Type.Object({
   stickySessions: Type.Boolean(),
   /** The visitor country header (services.setCountryHeader); missing in exports before 0.2.24, which means on. */
   countryHeader: Type.Optional(Type.Boolean()),
+  /**
+   * The service's network (services.setNetwork). Written only when it is "none" (added in 0.2.30); missing
+   * means project. A panel from before lists it under unknownSettings and would import it with a network.
+   */
+  network: Type.Optional(NetworkMode),
   watchPaths: WatchPaths,
   /** Imported with previews off. */
   previews: Type.Object({ enabled: Type.Boolean(), maxPreviews: Type.Integer({ minimum: 1, maximum: 50 }) }),
