@@ -166,7 +166,13 @@ describe("what the node gets", () => {
     const id = await isolated();
     const deployment = panel.deps.db.select().from(deployments).where(eq(deployments.serviceId, id)).get();
     const run = { ...(deployment?.runSettings as Record<string, unknown>) };
-    run.healthCheck = { probe: { type: "tcp", port: 3000 }, intervalSeconds: 5, timeoutSeconds: 3, startPeriodSeconds: 0, failureThreshold: 3 };
+    run.healthCheck = {
+      probe: { type: "tcp", port: 3000 },
+      intervalSeconds: 5,
+      timeoutSeconds: 3,
+      startPeriodSeconds: 0,
+      failureThreshold: 3,
+    };
     panel.deps.db.update(deployments).set({ runSettings: run }).where(eq(deployments.serviceId, id)).run();
     const spec = compile().services.find((s) => s.id === id);
     expect(spec?.container?.network).toBe(NetworkMode.NONE);

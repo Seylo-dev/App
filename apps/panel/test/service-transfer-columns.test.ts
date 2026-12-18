@@ -46,7 +46,8 @@ const columns: Record<string, Record<string, Decision>> = {
     mount_path: "exported",
     kind: "exported",
     read_only: "exported",
-    owner_service_id: "out: compose shared volumes are not exported yet; a standalone service's mount from another service is listed in leftOut",
+    owner_service_id:
+      "out: compose shared volumes are not exported yet; a standalone service's mount from another service is listed in leftOut",
     content_sealed: "exported",
     created_at: time,
   },
